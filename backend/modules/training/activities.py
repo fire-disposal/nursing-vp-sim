@@ -19,9 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from modules.training.clinical_reasoning.tools import ClinicalJudgmentHandler
 from modules.training.tools.base import ToolHandler
-from modules.training.tools.nursing_record import NursingRecordHandler
 from modules.training.tools.physical_exam import PhysicalExamHandler
-from modules.training.tools.quiz import QuizHandler
 
 # ── 病例声明命名空间 ──────────────────────────────────────────────────────
 #: 病例里的声明容器：``{"activities": {"<activity_id>": {"config": <配置>}}}``
@@ -46,8 +44,7 @@ REASON_SESSION_ENDED = "session_not_active"
 class _ActivityModel(BaseModel):
     """Activity 请求/结果模型的共同配置：未知键原样透传。
 
-    Activity 的 params/result 是协议载荷而非完整领域模型（例如 quiz 结果会
-    随题目类型扩展），校验只负责结构，不负责裁剪。
+    Activity 的 params/result 是协议载荷，校验只负责结构，不负责裁剪。
     """
 
     model_config = ConfigDict(extra="allow")
@@ -65,34 +62,6 @@ class PhysicalExamOutput(_ActivityModel):
     all_results: list[dict[str, Any]] = []
 
 
-class NursingRecordInput(_ActivityModel):
-    """护理记录命令入参（load / save / submit / reopen）。"""
-
-    sheet_data: dict[str, Any] | None = None
-
-
-class NursingRecordOutput(_ActivityModel):
-    sheet_data: dict[str, Any] = {}
-    status: str = "draft"
-    submitted_at: str | None = None
-    editable: bool = True
-    missing_fields: list[str] = []
-
-
-class QuizInput(_ActivityModel):
-    """随堂测验命令入参（load / submit）。"""
-
-    question_id: str = ""
-    answer: str = ""
-
-
-class QuizOutput(_ActivityModel):
-    question_id: str = ""
-    correct: bool = False
-    correct_answer: str = ""
-    explanation: str = ""
-
-
 class ClinicalJudgmentInput(_ActivityModel):
     """临床判断命令入参（load / observe / act）。"""
 
@@ -108,25 +77,11 @@ class ClinicalJudgmentOutput(_ActivityModel):
 
 
 @dataclass(frozen=True)
-class ContextContribution:
-    """Activity 可注入 LLM 上下文的结构化片段。
-
-    只声明「我贡献什么类型的数据」，选择/排序/裁剪/预算由 ``compile_patient_prompt``
-    决定（本切片尚未接入装配器，声明先于消费落地）。
-    """
-
-    key: str
-    kind: str  # evidence | state | instruction
-    description: str
-
-
-@dataclass(frozen=True)
 class Availability:
     """可用性规则 —— 声明式，由 :func:`activity_availability` 统一求值。
 
     ``requires_case_config`` 是当前唯一的病例侧开关（病例声明即可用）；
-    会话状态与作业覆盖由解析器统一叠加。产物「已提交」不构成不可用条件：
-    已提交内容仍要能被回放/重开，否则护理评估的 ``reopen`` 会失去入口。
+    会话状态与作业覆盖由解析器统一叠加。
     """
 
     #: 病例必须声明 ``activities.<id>.config``（唯一开关来源）
@@ -144,10 +99,6 @@ class ActivityDefinition:
     availability: Availability
     handler: ToolHandler
     evidence_kind: str | None = None
-    artifact_kind: str | None = None
-    context_contribution: tuple[ContextContribution, ...] = ()
-    #: 该 Activity 的产物是否阻塞「学生主动完成训练」
-    requires_submission_for_completion: bool = False
     description: str = ""
     ui_placement: str = "side_panel"
     ui_order: int = 0
@@ -160,12 +111,7 @@ class ActivityDefinition:
 
 # ── 唯一登记表 ────────────────────────────────────────────────────────────
 #: 允许存在的 Activity id（新增能力 = 先在这里登记，再谈病例配置）
-ACTIVITY_IDS: tuple[str, ...] = (
-    "clinical_judgment",
-    "physical_exam",
-    "nursing_record",
-    "quiz",
-)
+ACTIVITY_IDS: tuple[str, ...] = ("clinical_judgment", "physical_exam")
 
 ACTIVITY_BINDINGS: dict[str, ActivityDefinition] = {
     binding.id: binding
@@ -173,78 +119,27 @@ ACTIVITY_BINDINGS: dict[str, ActivityDefinition] = {
         ActivityDefinition(
             id="clinical_judgment",
             label="证据与判断",
-            description="V2 内置的证据获取、行动与沟通状态；不使用老问诊工具面板",
+            description="证据获取与行动记录",
             inputs_schema=ClinicalJudgmentInput,
             outputs_schema=ClinicalJudgmentOutput,
             availability=Availability(requires_case_config=False),
             handler=ClinicalJudgmentHandler(),
             evidence_kind="clinical_evidence",
-            artifact_kind=None,
             ui_order=10,
         ),
         ActivityDefinition(
             id="physical_exam",
             label="床旁检查",
-            description="虚拟查体：生命体征测量与视触叩听（确定性规则，配置来自病例声明）",
+            description="生命体征测量与视触叩听，配置来自病例声明",
             inputs_schema=PhysicalExamInput,
             outputs_schema=PhysicalExamOutput,
             availability=Availability(),
             handler=PhysicalExamHandler(),
             evidence_kind="exam_results",
-            artifact_kind=None,
-            context_contribution=(
-                ContextContribution(
-                    key="exam_results",
-                    kind="evidence",
-                    description="学生已完成的查体结果（生命体征与查体发现）",
-                ),
-            ),
             ui_order=20,
-        ),
-        ActivityDefinition(
-            id="nursing_record",
-            label="护理记录",
-            description="ADPIE 结构化护理记录：草稿保存、提交冻结、显式重开",
-            inputs_schema=NursingRecordInput,
-            outputs_schema=NursingRecordOutput,
-            availability=Availability(),
-            handler=NursingRecordHandler(),
-            evidence_kind="nursing_record",
-            artifact_kind="nursing_record",
-            context_contribution=(
-                ContextContribution(
-                    key="nursing_record.submitted",
-                    kind="evidence",
-                    description="已提交（冻结）的护理记录内容，未提交草稿不参与评分",
-                ),
-                ContextContribution(
-                    key="nursing_record.draft",
-                    kind="state",
-                    description="草稿进度（缺失字段），仅用于学生端提示",
-                ),
-            ),
-            requires_submission_for_completion=True,
-            ui_order=30,
-        ),
-        ActivityDefinition(
-            id="quiz",
-            label="随堂测验",
-            description="训练中弹出选择题/判断题并判题（当前只落 runtime_state）",
-            inputs_schema=QuizInput,
-            outputs_schema=QuizOutput,
-            availability=Availability(),
-            handler=QuizHandler(),
-            evidence_kind=None,
-            artifact_kind=None,
-            context_contribution=(),
-            ui_order=40,
         ),
     )
 }
-
-# 登记表与允许 id 集合必须一致 —— 少一个 id 就是「配了但不可达」的源头
-assert tuple(ACTIVITY_BINDINGS) == ACTIVITY_IDS, "ACTIVITY_BINDINGS 与 ACTIVITY_IDS 不一致"
-assert len(set(ACTIVITY_IDS)) == len(ACTIVITY_IDS), "ACTIVITY_IDS 存在重复 id"
 
 
 # ── 病例声明解析 ──────────────────────────────────────────────────────────
@@ -275,7 +170,7 @@ def declared_activity_ids(case_data: Mapping[str, Any] | None) -> tuple[str, ...
 def activity_config(case_data: Mapping[str, Any] | None, activity_id: str) -> Any:
     """``activities.<id>.config`` 的原始配置值；未声明返回 ``None``。
 
-    配置形状由各 Activity 自己定义（physical_exam = 查体锚点、quiz = 题面…），
+    配置形状由各 Activity 自己定义（physical_exam = 查体锚点），
     这里只做「声明 → 配置」的定位，不做业务解释。
     """
     declaration = _declarations(case_data).get(activity_id)
@@ -346,16 +241,6 @@ class ResolvedActivity:
     definition: ActivityDefinition
     availability: ActivityAvailability
     config: Any = field(default=None)
-
-
-def artifact_definition(artifact_kind: str | None) -> ActivityDefinition | None:
-    """产出该产物的 Activity（产物 → Activity 反查，供 manifest/completion 使用）。"""
-    if not artifact_kind:
-        return None
-    for definition in ACTIVITY_BINDINGS.values():
-        if definition.artifact_kind == artifact_kind:
-            return definition
-    return None
 
 
 def resolve_activities(

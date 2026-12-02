@@ -17,11 +17,11 @@ describe("STUDENT_TIER_PERMISSIONS", () => {
 describe("isAdminPermissions", () => {
 	it("true when any non-student permission present", () => {
 		expect(isAdminPermissions(["training_access", "user_manage"])).toBe(true);
-		expect(isAdminPermissions(["qa_access", "case_manage"])).toBe(true);
+		expect(isAdminPermissions(["training_access", "case_manage"])).toBe(true);
 	});
 
 	it("false when only student-tier permissions", () => {
-		expect(isAdminPermissions(["training_access", "qa_access", "stats_view"])).toBe(false);
+		expect(isAdminPermissions(["training_access", "stats_view"])).toBe(false);
 	});
 
 	it("false for empty list", () => {

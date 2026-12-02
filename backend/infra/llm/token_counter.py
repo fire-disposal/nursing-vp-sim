@@ -146,9 +146,10 @@ def estimate_cost_cny(
     峰谷计费：结果为平峰价 × peak_multiplier(at)。传入调用发生的 UTC 时刻，保证
     历史日志重算与实时记账一致（时区校准：高峰时段按北京时间判定）。
     """
-    if model:
+    deepseek = bool(model and model.lower().startswith("deepseek-"))
+    if deepseek:
         pi, po = get_model_price_cny(model)
-    elif price_input is not None and price_input > 0 and price_output is not None and price_output > 0:
+    elif price_input is not None and price_output is not None:
         pi, po = price_input, price_output
     else:
         from core.config import LLM_PRICE_INPUT_PER_1M, LLM_PRICE_OUTPUT_PER_1M
@@ -157,8 +158,8 @@ def estimate_cost_cny(
 
     hit = max(0, min(cache_hit_tokens or 0, prompt_tokens or 0))
     miss = max(0, (prompt_tokens or 0) - hit)
-    cache_price = get_cache_price_cny(model) if model else float(pi)
-    mult = peak_multiplier(at)
+    cache_price = get_cache_price_cny(model) if deepseek else float(pi)
+    mult = peak_multiplier(at) if deepseek else 1.0
     base = (
         miss / 1_000_000 * float(pi)
         + hit / 1_000_000 * float(cache_price)

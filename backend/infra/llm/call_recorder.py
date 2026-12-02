@@ -1,7 +1,7 @@
 """CallRecorder — unified logging, metrics, and cost estimation sidecar for LLMClient.
 
 Extracted from client.py to eliminate ~120 lines of duplicated success/failure
-logging across call(), stream(), and call_with_tools().
+logging across call() and stream().
 """
 
 import logging
@@ -94,13 +94,25 @@ class CallRecorder:
             status=LLMCallStatus.FAILED,
             error_type=meta.error_type or "all_providers_failed",
             request_text=meta.request_text,
+            usage=meta.usage,
             meta=meta.meta,
             config_id=meta.config_id,
             provider_name=meta.provider_name,
             key_price_input=meta.price_input,
             key_price_output=meta.price_output,
+            cache_hit_tokens=meta.cache_hit_tokens,
+            cache_miss_tokens=meta.cache_miss_tokens,
         )
-        self._record_metrics(status="error", tokens=0, cost=0.0, latency_ms=meta.latency_ms)
+        usage = meta.usage or {}
+        cost = self._estimate_cost(
+            usage.get("prompt_tokens", 0),
+            usage.get("completion_tokens", 0),
+            meta.price_input,
+            meta.price_output,
+            meta.model,
+            meta.cache_hit_tokens,
+        )
+        self._record_metrics(status="error", tokens=usage.get("total_tokens", 0), cost=cost, latency_ms=meta.latency_ms)
 
     @staticmethod
     def _estimate_cost(

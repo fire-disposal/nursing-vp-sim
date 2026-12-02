@@ -14,8 +14,3 @@ export interface TTSProvider {
 	/** 当前情绪状态（browser TTS 用于模拟语速/音调） */
 	emotion?: string;
 }
-
-export interface TTSManagerConfig {
-	autoPlay?: boolean;
-	recordId?: number;
-}

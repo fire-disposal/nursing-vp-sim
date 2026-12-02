@@ -16,7 +16,7 @@
 | id | 状态 | 允许 |
 |---|---|---|
 | ``history_taking`` | 运行期就绪 | 老问诊病例、工作区与 LLM 评分 |
-| ``clinical_reasoning`` | 运行期就绪 | 独立证据工作台、结构化患者回合、确定性评分 |
+| ``clinical_reasoning`` | 运行期就绪 | 会话中的证据与行动、结构化患者回合、确定性评分 |
 
 未声明的病例永久按最早的 ``history_taking`` 解析：这是旧病例与不可变历史 revision 的
 兼容语义。新格式必须显式声明 id，新增可开始 workflow 不回写旧内容、也不让旧病例失效。
@@ -101,16 +101,6 @@ def require_startable(workflow: WorkflowDefinition) -> WorkflowDefinition:
     if not workflow.runtime_ready:
         raise WorkflowNotStartableError(workflow)
     return workflow
-
-
-def default_workflow() -> WorkflowDefinition:
-    """无记录上下文时使用的老格式默认值。
-
-    只服务没有记录上下文的装配点（如 pipeline 构建的缺省值）——**不**是运行期分派：
-    带记录/带 revision 的路径一律走 :func:`workflow_for_record` / :func:`workflow_for_case_revision`。
-    缺省固定为老格式，与未声明病例的兼容语义一致。
-    """
-    return REGISTRY[DEFAULT_WORKFLOW_ID]
 
 
 def case_is_startable(case: Case) -> bool:

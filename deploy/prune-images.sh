@@ -106,7 +106,7 @@ fi
 
 DELETED=0
 for tag in $TO_DELETE; do
-    for side in backend frontend; do
+    for side in backend frontend agent; do
         if docker rmi "${REGISTRY_PREFIX}-${side}:${tag}" >/dev/null 2>&1; then
             DELETED=$((DELETED + 1))
         fi

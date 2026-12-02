@@ -180,7 +180,7 @@ jobs:
         run: |
           BASE="origin/${GITHUB_BASE_REF:-master}"
           git fetch origin "${GITHUB_BASE_REF:-master}" --depth=1 2>/dev/null || true
-          CHANGED=$(git diff --name-only ${BASE}...HEAD -- 'backend/**/*.py' 2>/dev/null | sed 's|^backend/||' || true)
+          CHANGED=$(git diff --name-only --diff-filter=ACMR ${BASE}...HEAD -- 'backend/**/*.py' 'backend/*.py' 2>/dev/null | sed 's|^backend/||' || true)
           if [ -z "$CHANGED" ]; then
             echo "No Python files changed — skipping"
             exit 0
@@ -193,7 +193,7 @@ jobs:
       - name: ruff check (changed files only)
         run: |
           BASE="origin/${GITHUB_BASE_REF:-master}"
-          CHANGED=$(git diff --name-only ${BASE}...HEAD -- 'backend/**/*.py' 2>/dev/null | sed 's|^backend/||' || true)
+          CHANGED=$(git diff --name-only --diff-filter=ACMR ${BASE}...HEAD -- 'backend/**/*.py' 'backend/*.py' 2>/dev/null | sed 's|^backend/||' || true)
           if [ -z "$CHANGED" ]; then
             echo "No Python files changed — skipping"
             exit 0
@@ -205,7 +205,7 @@ jobs:
       - name: ty check (changed files only)
         run: |
           BASE="origin/${GITHUB_BASE_REF:-master}"
-          CHANGED=$(git diff --name-only ${BASE}...HEAD -- 'backend/**/*.py' 2>/dev/null | sed 's|^backend/||' || true)
+          CHANGED=$(git diff --name-only --diff-filter=ACMR ${BASE}...HEAD -- 'backend/**/*.py' 'backend/*.py' 2>/dev/null | sed 's|^backend/||' || true)
           if [ -z "$CHANGED" ]; then
             echo "No Python files changed — skipping"
             exit 0
@@ -246,6 +246,18 @@ jobs:
           fi
           echo "✓ openapi.json is in sync"
 
+  agent-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:agent
+      - run: pnpm run test:agent
+
   # ── Frontend quality (biome + tsc + vitest 全量测试) ────────────────────
   frontend:
     runs-on: ubuntu-latest
@@ -276,7 +288,7 @@ jobs:
         run: |
           BASE="origin/${GITHUB_BASE_REF:-master}"
           git fetch origin "${GITHUB_BASE_REF:-master}" --depth=1 2>/dev/null || true
-          CHANGED=$(git diff --name-only ${BASE}...HEAD -- 'frontend/src/**/*.{ts,tsx}' 'frontend/src/**/*.{js,jsx}' 2>/dev/null | sed 's|^frontend/||' || true)
+          CHANGED=$(git diff --name-only --diff-filter=ACMR ${BASE}...HEAD -- 'frontend/src/**/*.ts' 'frontend/src/**/*.tsx' 'frontend/src/**/*.js' 'frontend/src/**/*.jsx' 2>/dev/null | sed 's|^frontend/||' || true)
           if [ -z "$CHANGED" ]; then
             echo "No frontend source files changed — skipping"
             exit 0

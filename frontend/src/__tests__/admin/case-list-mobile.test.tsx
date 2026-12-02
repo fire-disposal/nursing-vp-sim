@@ -4,7 +4,7 @@
  * 覆盖这次改动真正会坏的地方：
  * 1. 手机（<768px）渲染卡片、桌面渲染表格，**不会两组同时在 DOM 里**（否则读屏读两遍、
  *    学生可见开关变成两个同名控件）；
- * 2. 卡片上有名称链接、V1/V2、患者、难度、状态、学生可见开关、编辑/归档/删除；
+ * 2. 卡片上有名称链接、训练类型、患者、难度、状态、学生可见开关、编辑/归档/删除；
  * 3. 卡片上的归档/删除走父层同一批回调（确认逻辑在 CasesTab，组件不得自己发请求）；
  * 4. 长病例名不截断（手机上截断等于看不到病例名）。
  */
@@ -115,18 +115,18 @@ describe("病例列表 · 手机卡片", () => {
 		expect(screen.getByRole("link", { name: LONG_NAME })).toBeVisible();
 	});
 
-	it("卡片展示名称、代际、患者、难度与状态", () => {
+	it("卡片展示名称、训练类型、患者、难度与状态", () => {
 		renderList();
 
 		const published = cardOf("社区获得性肺炎");
-		expect(within(published).getByText("V1")).toBeInTheDocument();
+		expect(within(published).getByText("病史采集")).toBeInTheDocument();
 		expect(within(published).getByText("张建国 · 男 · 68岁")).toBeInTheDocument();
 		expect(within(published).getByText("中级")).toBeInTheDocument();
 		expect(within(published).getByText("已发布")).toBeInTheDocument();
 		expect(within(published).getByText("v3")).toBeInTheDocument();
 
 		const draft = cardOf("慢性心衰急性加重");
-		expect(within(draft).getByText("V2")).toBeInTheDocument();
+		expect(within(draft).getByText("证据驱动训练")).toBeInTheDocument();
 		expect(within(draft).getByText("高级")).toBeInTheDocument();
 		expect(within(draft).getByText("草稿")).toBeInTheDocument();
 		// 未发布没有学生可见开关，只有状态文字

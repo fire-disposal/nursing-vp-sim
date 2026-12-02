@@ -1,4 +1,4 @@
-import type { EmotionState } from "@/stores/trainingStore";
+import type { EmotionState } from "@/types/emotion";
 import nurseFemale from "../assets/avatars/simple/nurse_female.webp";
 import nurseMale from "../assets/avatars/simple/nurse_male.webp";
 

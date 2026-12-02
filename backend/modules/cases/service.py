@@ -47,7 +47,9 @@ from schemas.common import WorkflowBrief
 log = logging.getLogger(__name__)
 
 
-def _personality_label(p: dict) -> str:
+def _personality_label(p: dict | str) -> str:
+    if isinstance(p, str):
+        return p
     if not p:
         return ""
     parts = []

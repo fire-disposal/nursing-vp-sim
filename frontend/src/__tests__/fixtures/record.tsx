@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { TrainingDataProvider } from "@/engine/TrainingDataContext";
-import type { TrainingRecordDetail } from "@/engine/training-record-types";
+import type { components } from "@/api/api-types.gen";
+type TrainingRecordDetail = components["schemas"]["TrainingRecordDetail"];
 
 /**
  * 测试用的原始 record 构造器 —— 与 `TrainingEntry` 的 RQ 查询返回同形。

@@ -291,7 +291,7 @@ class TestRequirePermission:
         assert checker(request=_stub_request(), current_user=user) is user
 
     def test_forbids_user_without_permission(self):
-        user = _user(_permissions_cache={"qa_access"})
+        user = _user(_permissions_cache={"training_access"})
         checker = require_permission("case_manage")
         with pytest.raises(HTTPException) as exc:
             checker(request=_stub_request(), current_user=user)

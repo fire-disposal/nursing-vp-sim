@@ -25,7 +25,7 @@ from modules.assignments.progress import (
     progress_status,
 )
 from modules.assignments.service import UNSET, AssignmentService
-from modules.training.activities import artifact_definition, resolve_activities
+from modules.training.activities import resolve_activities
 from modules.training.workflows import workflow_for_case_revision
 from schemas import (
     AssignmentCreateRequest,
@@ -65,8 +65,7 @@ class StudentService:
           ``core.time_limits.resolve_time_limit_minutes`` 收敛 —— 与开始训练时的倒计时同源。
         - 操作：``resolve_activities`` 按作业钉住的 revision 解析（workflow 白名单 ∩ 病例声明
           ∩ 作业覆盖），只投影 Activity 登记表里的公开 ``label``。
-        - 必交：``WorkflowDefinition.required_artifacts_for``（病例 ``completion`` 声明优先），
-          只投影 ``artifact_definition(kind).label``。
+
 
         披露边界：不读 ``hidden_info``、不读评分细则、不读 Activity config —— 这些都是教师侧
         或运行期材料，学生判断「要交什么」不需要它们。
@@ -87,11 +86,7 @@ class StudentService:
                 for item in resolve_activities(case_data, allowed=workflow.activities, overrides=features)
                 if item.availability.available
             ]
-            artifacts = [
-                StudentRequiredArtifact(kind=kind, label=definition.label)
-                for kind in workflow.required_artifacts_for(case_data)
-                if (definition := artifact_definition(kind)) is not None
-            ]
+            artifacts = []
 
         declared_limit = behavior.get("time_limit_minutes") or (
             assignment.case.time_limit_minutes if assignment.case is not None else None

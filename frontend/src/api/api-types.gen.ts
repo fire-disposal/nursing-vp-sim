@@ -1087,6 +1087,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/roleplay-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Roleplay Defaults
+         * @description 给病例表单提供同一份可编辑默认预设。
+         */
+        get: operations["get_roleplay_defaults_api_cases_roleplay_defaults_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/manage/list": {
         parameters: {
             query?: never;
@@ -1271,6 +1291,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice-demo/audio-telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query Audio Telemetry
+         * @description 按会话返回最近的 AEC3 样本，最新在前。
+         */
+        get: operations["query_audio_telemetry_api_voice_demo_audio_telemetry_get"];
+        put?: never;
+        /**
+         * Ingest Audio Telemetry
+         * @description 接收一次前端遥测。始终返回 204，不阻塞通话。
+         */
+        post: operations["ingest_audio_telemetry_api_voice_demo_audio_telemetry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/{record_id}/message": {
         parameters: {
             query?: never;
@@ -1282,40 +1326,6 @@ export interface paths {
         put?: never;
         /** Send Message */
         post: operations["send_message_api_chat__record_id__message_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chat/{record_id}/message/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send Message Stream */
-        post: operations["send_message_stream_api_chat__record_id__message_stream_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chat/{record_id}/message/correct-last/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Correct Last Message Stream */
-        post: operations["correct_last_message_stream_api_chat__record_id__message_correct_last_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1615,114 +1625,6 @@ export interface paths {
          * @description Bot 直写开发者回复 — 写入 developer_reply 并推送用户通知。
          */
         put: operations["bot_reply_feedback_api_feedback_bot__feedback_id__reply_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/qa/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Sessions */
-        get: operations["list_sessions_api_qa_sessions_get"];
-        put?: never;
-        /** Create Session */
-        post: operations["create_session_api_qa_sessions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/qa/sessions/{session_id}/ask": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask In Session */
-        post: operations["ask_in_session_api_qa_sessions__session_id__ask_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/qa/sessions/{session_id}/ask/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask Stream */
-        post: operations["ask_stream_api_qa_sessions__session_id__ask_stream_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/qa/section-text": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Section Text
-         * @description Return the full textbook section text for a citation (no LLM).
-         *
-         *     ``section`` 是引用卡片传回的 ``chapter/heading`` key（见 chapter_index.make_section_key）。
-         */
-        get: operations["get_section_text_api_qa_section_text_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/qa/sessions/{session_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Session */
-        delete: operations["delete_session_api_qa_sessions__session_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/qa/sessions/{session_id}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Session Messages */
-        get: operations["get_session_messages_api_qa_sessions__session_id__messages_get"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2321,23 +2223,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/training/{record_id}/initiative/trigger": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Trigger Initiative */
-        post: operations["trigger_initiative_api_training__record_id__initiative_trigger_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/training/{record_id}/scoring-status": {
         parameters: {
             query?: never;
@@ -2580,6 +2465,12 @@ export interface components {
         ApiSecretCreate: {
             /** Label */
             label: string;
+            /**
+             * Provider
+             * @default deepseek
+             * @enum {string}
+             */
+            provider: "deepseek" | "openai" | "anthropic" | "google";
             /** Raw Key */
             raw_key: string;
             /** Base Url */
@@ -2610,6 +2501,12 @@ export interface components {
             id: number;
             /** Label */
             label: string;
+            /**
+             * Provider
+             * @default deepseek
+             * @enum {string}
+             */
+            provider: "deepseek" | "openai" | "anthropic" | "google";
             /** Key Suffix */
             key_suffix: string;
             /**
@@ -2682,6 +2579,8 @@ export interface components {
         ApiSecretUpdate: {
             /** Label */
             label?: string | null;
+            /** Provider */
+            provider?: ("deepseek" | "openai" | "anthropic" | "google") | null;
             /** Base Url */
             base_url?: string | null;
             /** Price Input Per 1M */
@@ -2992,6 +2891,52 @@ export interface components {
              * @description 最大尝试次数；显式 null = 不限制，请求未携带该键 = 不修改
              */
             max_attempts?: number | null;
+        };
+        /** AudioTelemetrySample */
+        AudioTelemetrySample: {
+            /** Session Id */
+            session_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "workbench" | "phone";
+            /** Character Id */
+            character_id?: string | null;
+            /** Delay Ms */
+            delay_ms?: number | null;
+            /** Erle Db */
+            erle_db?: number | null;
+            /** Erl Db */
+            erl_db?: number | null;
+            /** Divergent Filter Fraction */
+            divergent_filter_fraction?: number | null;
+            /** Voice */
+            voice?: boolean | null;
+            /**
+             * Reference Short
+             * @default 0
+             */
+            reference_short: number;
+            /**
+             * Reference Dropped
+             * @default 0
+             */
+            reference_dropped: number;
+            /**
+             * Non Finite Samples
+             * @default 0
+             */
+            non_finite_samples: number;
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /** Mic Level */
+            mic_level?: number | null;
+            /** Clean Level */
+            clean_level?: number | null;
         };
         /**
          * AuditLogItem
@@ -3448,6 +3393,31 @@ export interface components {
              */
             is_current: boolean;
         };
+        /**
+         * CaseRoleplay
+         * @description 可编辑的角色扮演段与模型思考力度；独立于病例事实和学生简报。
+         */
+        CaseRoleplay: {
+            /**
+             * Instructions
+             * @default 你是一个有具体经历和顾虑的患者，不是回答题目的讲解员。
+             *     始终从患者第一人称回应；让身体感受、在意的事和护士刚才的言行共同决定这一次的反应。
+             *     可以简短回答、迟疑、追问、抱怨或表达安心，情绪随交流自然变化，不必每轮重复同一种反应。
+             *     使用符合人物经历的口语和细节；不要机械复述病例，不必把每次回复写成相同长度。
+             *     披露跟随话题：问题在含义上问到了就如实回答；追问时延续已经说过的内容，不要求固定关键词。
+             *     每次围绕当前最相关的一两件事，不一次倾倒全部病史；确实不知道或记不清就自然说明。
+             *     先考虑此刻的感受、顾虑和对方意图，再给出患者回应；只输出回应，不展示分析、评分或思考过程。
+             */
+            instructions: string;
+            /**
+             * Thinking Level
+             * @default off
+             * @enum {string}
+             */
+            thinking_level: "off" | "low" | "medium" | "high";
+        } & {
+            [key: string]: unknown;
+        };
         /** CaseSuggestionItem */
         CaseSuggestionItem: {
             /**
@@ -3546,11 +3516,6 @@ export interface components {
             /** New Password */
             new_password: string;
         };
-        /** ChatCorrectionRequest */
-        ChatCorrectionRequest: {
-            /** Content */
-            content: string;
-        };
         /** ChatMessageRequest */
         ChatMessageRequest: {
             /** Content */
@@ -3568,13 +3533,6 @@ export interface components {
             operation?: {
                 [key: string]: unknown;
             } | null;
-        };
-        /** Citation */
-        Citation: {
-            /** Source */
-            source: string;
-            /** Section */
-            section: string;
         };
         /** ClassCreate */
         ClassCreate: {
@@ -3777,6 +3735,100 @@ export interface components {
             /** School Id */
             school_id?: number | null;
         };
+        /** ConversationAction */
+        ConversationAction: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "observe" | "act";
+            /** Command */
+            command: string;
+            /** Params */
+            params: {
+                [key: string]: string;
+            };
+        };
+        /** ConversationEventItem */
+        ConversationEventItem: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "observe" | "act";
+            /** Target Id */
+            target_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ConversationEvidence */
+        ConversationEvidence: {
+            /** Finding Id */
+            finding_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @default observation
+             */
+            kind: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Message Id */
+            message_id?: number | null;
+        };
+        /** ConversationScenario */
+        ConversationScenario: {
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Setting
+             * @default
+             */
+            setting: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Learner Brief
+             * @default
+             */
+            learner_brief: string;
+        };
+        /** ConversationState */
+        ConversationState: {
+            scenario: components["schemas"]["ConversationScenario"];
+            /** Evidence */
+            evidence?: components["schemas"]["ConversationEvidence"][];
+            /** Actions */
+            actions?: components["schemas"]["ConversationAction"][];
+            /** Revision */
+            revision: number;
+        };
         /** CostBreakdown */
         CostBreakdown: {
             /** Calls */
@@ -3847,25 +3899,6 @@ export interface components {
              * @default
              */
             message: string;
-        };
-        /**
-         * EndTrainingRequest
-         * @description 结束训练请求（全部可选，向后兼容无 body 调用）。
-         *
-         *     ``submit_nursing_record`` + ``nursing_record_sheet`` 构成**原子「提交并完成」**：
-         *     服务端在同一事务里先落盘草稿、冻结提交版本，再校验完成前置条件并完成训练——
-         *     学生看到的最后内容与被评分的内容必然一致。
-         */
-        EndTrainingRequest: {
-            /**
-             * Submit Nursing Record
-             * @default false
-             */
-            submit_nursing_record: boolean;
-            /** Nursing Record Sheet */
-            nursing_record_sheet?: {
-                [key: string]: unknown;
-            } | null;
         };
         /** ErrorItem */
         ErrorItem: {
@@ -4065,19 +4098,6 @@ export interface components {
             version: string;
         } & {
             [key: string]: unknown;
-        };
-        /** InitiativeTriggerResponse */
-        InitiativeTriggerResponse: {
-            /** Triggered */
-            triggered: boolean;
-            /** Message */
-            message?: string | null;
-            /** Id */
-            id?: number | null;
-            /** Emotion */
-            emotion?: {
-                [key: string]: unknown;
-            } | null;
         };
         /** LLMCallLogItem */
         LLMCallLogItem: {
@@ -4515,63 +4535,6 @@ export interface components {
              * @default false
              */
             is_superadmin: boolean;
-        };
-        /** QAAskResponse */
-        QAAskResponse: {
-            /** Session Id */
-            session_id: number;
-            /** Answer */
-            answer: string;
-            /** Citations */
-            citations?: components["schemas"]["Citation"][] | null;
-            /**
-             * Cached
-             * @default false
-             */
-            cached: boolean;
-        };
-        /** QAMessageItem */
-        QAMessageItem: {
-            /** Id */
-            id: number;
-            /** Role */
-            role: string;
-            /** Content */
-            content: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Citations */
-            citations?: components["schemas"]["Citation"][] | null;
-        };
-        /** QASessionCreate */
-        QASessionCreate: {
-            /** Question */
-            question: string;
-            /**
-             * Rag Enabled
-             * @default false
-             */
-            rag_enabled: boolean;
-        };
-        /** QASessionItem */
-        QASessionItem: {
-            /** Id */
-            id: number;
-            /** Title */
-            title: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /** QuestionStatsItem */
         QuestionStatsItem: {
@@ -5468,15 +5431,6 @@ export interface components {
             id: number;
             /** Key Suffix */
             key_suffix: string;
-        };
-        /** SectionTextResponse */
-        SectionTextResponse: {
-            /** Source */
-            source: string;
-            /** Section */
-            section: string;
-            /** Text */
-            text: string;
         };
         /**
          * StartPracticeRequest
@@ -6383,6 +6337,9 @@ export interface components {
             hide_case_info: boolean;
             /** Messages */
             messages: components["schemas"]["MessageItem"][];
+            /** Conversation Events */
+            conversation_events?: components["schemas"]["ConversationEventItem"][];
+            conversation?: components["schemas"]["ConversationState"] | null;
             score?: components["schemas"]["ScoreItem"] | null;
             patient_info?: components["schemas"]["PatientPublicInfo"] | null;
             /**
@@ -6445,10 +6402,6 @@ export interface components {
              * @default 0
              */
             initiative_count: number;
-            /** Message Correction */
-            message_correction?: {
-                [key: string]: unknown;
-            };
             /** Scene */
             scene?: {
                 [key: string]: unknown;
@@ -9749,6 +9702,26 @@ export interface operations {
             };
         };
     };
+    get_roleplay_defaults_api_cases_roleplay_defaults_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseRoleplay"];
+                };
+            };
+        };
+    };
     list_cases_manage_api_cases_manage_list_get: {
         parameters: {
             query?: {
@@ -10149,6 +10122,71 @@ export interface operations {
             };
         };
     };
+    query_audio_telemetry_api_voice_demo_audio_telemetry_get: {
+        parameters: {
+            query?: {
+                session_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_audio_telemetry_api_voice_demo_audio_telemetry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudioTelemetrySample"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     send_message_api_chat__record_id__message_post: {
         parameters: {
             query?: never;
@@ -10171,76 +10209,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatMessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    send_message_stream_api_chat__record_id__message_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatMessageRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    correct_last_message_stream_api_chat__record_id__message_correct_last_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatCorrectionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -10820,235 +10788,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_sessions_api_qa_sessions_get: {
-        parameters: {
-            query?: {
-                offset?: number;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QASessionItem"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_session_api_qa_sessions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QASessionCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QAAskResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ask_in_session_api_qa_sessions__session_id__ask_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QASessionCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QAAskResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ask_stream_api_qa_sessions__session_id__ask_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QASessionCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_section_text_api_qa_section_text_get: {
-        parameters: {
-            query: {
-                source: string;
-                section: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SectionTextResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_session_api_qa_sessions__session_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_session_messages_api_qa_sessions__session_id__messages_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QAMessageItem"][];
                 };
             };
             /** @description Validation Error */
@@ -12282,37 +12021,6 @@ export interface operations {
             };
         };
     };
-    trigger_initiative_api_training__record_id__initiative_trigger_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InitiativeTriggerResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_scoring_status_api_training__record_id__scoring_status_get: {
         parameters: {
             query?: never;
@@ -12353,11 +12061,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EndTrainingRequest"] | null;
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

@@ -7,10 +7,9 @@
  * 为什么需要：机房镜像停在 Chromium 92（Edge 92 / Chrome 92），而
  * - `Object.hasOwn` 需要 Chromium 93 / Firefox 92 / Safari 15.4。缺失时
  *   react-markdown（markdown chunk）在渲染期直接抛 TypeError，被 ErrorBoundary
- *   整页接管（2026-09-24 机房测试事故）；recharts（charts chunk）与
- *   TrainingEngine 的 v2 情绪回退分支是同类未爆点。
+ *   整页接管；recharts（charts chunk）也会调用这一 API。
  * - `crypto.randomUUID` 需要 Chromium 92 / Firefox 95 / Safari 15.4，训练会话的
- *   消息 id 依赖它（trainingStore / useToolBridge）。
+ *   消息 id 依赖它（useTrainingConversation）。
  * 这些都是内置 API，打包器只会降级语法、不会补 API，只能显式垫片。
  * 浏览器下限与残留风险见 docs/operations.md「浏览器下限」。
  */

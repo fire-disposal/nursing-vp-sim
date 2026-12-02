@@ -274,7 +274,7 @@ export default function ManageShell({
 					</Group>
 				)}
 				{/* 内容容器：超宽屏不贴边（表格仍可横向滚动）。内边距唯一来源 = global.css 的
-				    .shell-content（同时暴露 --shell-content-pad 给需要整屏高度的页面，如 QA 工作台）。 */}
+				    .shell-content（同时暴露 --shell-content-pad 给需要整屏高度的页面）。 */}
 				<Box className="shell-content" maw={SHELL.contentMaxWidth} mx="auto" style={{ width: "100%" }}>
 					<ShellTransition>{children}</ShellTransition>
 				</Box>

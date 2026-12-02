@@ -31,6 +31,7 @@ from core.database import get_db
 from core.exceptions import ConflictError, ValidationError
 from core.security import get_current_user
 from models import Case, TrainingRecord, User
+from modules.training.session.visibility import hidden_case_placeholder
 from modules.training.tools.base import ToolContext
 from modules.training.tools.service import execute_tool_command
 
@@ -94,9 +95,17 @@ async def post_tool_command(
         raise
 
     db.refresh(record)
+    data = result.data
+    # 在 HTTP 出口遮罩，旧幂等结果也遵循当前隐藏状态；不改写审计快照。
+    if body.cmd.startswith("clinical_judgment.") and hidden_case_placeholder(record):
+        state = data.get("state") or {}
+        data = {
+            **data,
+            "state": {**state, "scenario": {**(state.get("scenario") or {}), "title": "训练现场", "summary": ""}},
+        }
     return ToolCommandResponse(
         ok=result.ok,
-        data=result.data,
+        data=data,
         scene=result.scene,
         error=result.error,
         revision=record.revision,

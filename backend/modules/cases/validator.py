@@ -24,14 +24,9 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from core.time_limits import MAX_TIME_LIMIT_MINUTES, MIN_TIME_LIMIT_MINUTES
-from modules.training.activities import (
-    ACTIVITY_BINDINGS,
-    ACTIVITY_CONFIG_KEY,
-    ACTIVITY_IDS,
-    resolve_activity_flags,
-)
-from modules.training.profile import CLINICAL_REASONING, COMPLETION_DECLARATION_KEY, HISTORY_TAKING
-from modules.training.scoring.rubric import build_final_rubric
+from modules.training.activities import ACTIVITY_CONFIG_KEY, resolve_activity_flags
+from modules.training.profile import CLINICAL_REASONING, HISTORY_TAKING
+from modules.training.scoring.rubric import LEGACY_NURSING_RECORD_ITEM_IDS, build_final_rubric
 from modules.training.scoring.rubric_loader import get_base_rubric
 from modules.training.workflows import (
     CASE_WORKFLOW_FIELD,
@@ -39,6 +34,7 @@ from modules.training.workflows import (
     registered_workflow_ids,
 )
 from schemas.case_schema import (
+    CLINICAL_CONTENT_FIELDS,
     BlueprintEditorialState,
     BlueprintVariantRole,
     ClinicalFindingKind,
@@ -62,20 +58,21 @@ CONSUMED_FIELDS: dict[str, str] = {
     "difficulty": "cases.difficulty（同上；训练列表与难度校准读列）",
     "time_limit": "cases.time_limit_minutes（唯一口径 core/time_limits.resolve_time_limit_minutes）",
     "description": "病例选择页",
-    "patient_info": "context/case_vars",
-    "chief_complaint": "context/case_vars",
+    "patient_info": "patient_context",
+    "chief_complaint": "patient_context",
     "opening_line": "训练开场",
-    "present_illness": "context/case_vars + 评分",
-    "past_history": "context/case_vars",
-    "medication_history": "context/case_vars",
-    "allergy_history": "context/case_vars",
-    "family_history": "context/case_vars",
-    "social_history": "context/case_vars",
-    "communication_style": "context/case_vars",
-    "personality": "emotion profile + prompt",
-    "deep_background": "prompt + leak_guard",
-    "required_inquiries": "prompt + 评分",
-    "example_dialogues": "few-shot (context/examples.py)",
+    "present_illness": "patient_context + 评分",
+    "past_history": "patient_context",
+    "medication_history": "patient_context",
+    "allergy_history": "patient_context",
+    "family_history": "patient_context",
+    "social_history": "patient_context",
+    "communication_style": "patient_context",
+    "personality": "patient_context 原始人物信息",
+    "deep_background": "patient_context 患者私密经历",
+    "roleplay": "patient_context 扮演预设 + Pi thinking_level",
+    "required_inquiries": "引导提示 + 评分",
+    "example_dialogues": "历史示例（保留与校验，不再注入患者）",
     "activities": "Activity 声明（activities.<id>.config → ACTIVITY_BINDINGS / manifest）",
     "workflow": "训练入口解析（modules/training/workflows：CaseRevision 决定 → 记录冻结 workflow_id）",
     # 临床判断训练：六个声明面只属于 clinical_reasoning 病例，
@@ -83,12 +80,12 @@ CONSUMED_FIELDS: dict[str, str] = {
     "scenario": "clinical_reasoning 病例场景（发布门禁 _check_clinical_reasoning）",
     "findings": "clinical_reasoning 可获取证据目录（发布门禁 + Slice 2 证据获取）",
     "initial": "clinical_reasoning 开场可见/隐藏证据（发布门禁 + Slice 2 开场状态）",
-    "progression": "clinical_reasoning 未处置状态变化（发布门禁 + Slice 2 回合推进）",
+    "progression": "临床历史进展声明（保留与引用校验）",
     "objectives": "clinical_reasoning 训练目标 must_notice/must_act/must_communicate（发布门禁 + Slice 2 判定）",
     "rubric": "clinical_reasoning 确定性锚点与权重（发布门禁 + Slice 2 评分域）",
     "voice_override": "voice.service 病例音色覆盖",
     "hidden_info": "cases/prompt_format（病例生成侧文本块）",
-    "scene": "训练开始/复盘：case_data.scene → runtime_state.scene（router/session.py）+ prompt_builder 注入",
+    "scene": "训练开始/复盘：case_data.scene → runtime_state.scene（router/session.py）+ patient_context 读取",
     "variant_of": "校验器去重登记",
     # 教学蓝图：目标/线索/覆盖项/家族关系/审阅留痕，
     # 消费端 = 发布门禁（本模块 _check_blueprint）+ 后续评分适用项与变式迁移。
@@ -96,7 +93,7 @@ CONSUMED_FIELDS: dict[str, str] = {
 }
 
 # Legacy/已移除消费端的字段——出现即告警（过细分残留）
-LEGACY_FIELDS = {"phases", "voice_type", "capabilities", "tools", "exam_anchors", "training_type"}
+LEGACY_FIELDS = {"phases", "voice_type", "capabilities", "tools", "exam_anchors", "training_type", "completion"}
 
 # ── 规则常量 ──────────────────────────────────────────────────────────────
 
@@ -187,48 +184,6 @@ def _i(msg: str, fld: str = "") -> CaseIssue:
 
 
 # ── 单病例规则 ────────────────────────────────────────────────────────────
-
-
-def _check_completion_declaration(c: dict, issues: list[CaseIssue]) -> None:
-    """病例声明的交卷门禁（``completion.required_artifacts``）。
-
-    只允许**本 workflow 已登记**的产物种类。写错一个词，运行期解析器会按白名单静默忽略，
-    于是"病例作者以为要求提交"与"学生那边其实没有门禁"各说各话——错误必须在发布期可见。
-    """
-    declared = c.get(COMPLETION_DECLARATION_KEY)
-    if declared is None:
-        return
-    if not isinstance(declared, dict):
-        issues.append(
-            _e("completion 必须是对象", COMPLETION_DECLARATION_KEY, '形如 {"required_artifacts": ["nursing_record"]}')
-        )
-        return
-    workflow = CLINICAL_REASONING if declared_workflow_id(c) == CLINICAL_REASONING.id else HISTORY_TAKING
-    allowed = sorted(workflow.artifact_kinds)
-    kinds = declared.get("required_artifacts")
-    if kinds is not None:
-        if not isinstance(kinds, list) or not all(isinstance(kind, str) for kind in kinds):
-            issues.append(
-                _e("completion.required_artifacts 必须是字符串列表", f"{COMPLETION_DECLARATION_KEY}.required_artifacts")
-            )
-        else:
-            for kind in kinds:
-                if kind not in workflow.artifact_kinds:
-                    issues.append(
-                        _e(
-                            f"completion.required_artifacts 里有本 workflow 未登记的产物：{kind}",
-                            f"{COMPLETION_DECLARATION_KEY}.required_artifacts",
-                            f"可选：{'、'.join(allowed) if allowed else '（本 workflow 没有产物）'}",
-                        )
-                    )
-    for key in sorted(set(declared) - {"required_artifacts"}):
-        issues.append(
-            _e(
-                f"completion 里有未知键：{key}",
-                COMPLETION_DECLARATION_KEY,
-                "目前只支持 required_artifacts",
-            )
-        )
 
 
 #: 体征参考人群闭集 —— 从 ``patient_info.vitals_age_group`` 的声明派生（唯一真源在
@@ -466,34 +421,23 @@ def _check_dead_fields(c: dict, issues: list[CaseIssue]) -> None:
 
 
 def _check_activities(c: dict, issues: list[CaseIssue]) -> None:
-    """Activity 声明质量门禁。
-
-    病例只能声明内核认识的 Activity；声明了但配置不可用 = 「配置了却不可达」，
-    必须在**发布前**报错，而不是在运行时静默变成一块死面板。
-    """
-    if "activities" not in c:
-        issues.append(
-            _e(
-                "缺少 activities 声明：该病例没有任何可用 Activity",
-                "activities",
-                '按 activities.<id>.config 声明，如 {"activities": {"physical_exam": {"config": {...}}}}',
-            )
-        )
-        return
-
-    activities = c.get("activities")
-    if not isinstance(activities, dict) or not activities:
-        issues.append(_e("activities 必须是非空对象（id → {config: …}）", "activities"))
+    """问诊格式可选的床旁检查；旧护理/测验配置只保留历史内容，不再执行。"""
+    activities = c.get("activities", {})
+    if not isinstance(activities, dict):
+        issues.append(_e("activities 必须是对象（id → {config: …}）", "activities"))
         return
 
     for activity_id, declaration in activities.items():
         field = f"activities.{activity_id}"
-        if activity_id not in ACTIVITY_BINDINGS:
+        if activity_id in {"nursing_record", "quiz"}:
+            issues.append(_w("该活动已退役；配置可以保留，但训练中不会执行", field))
+            continue
+        if activity_id not in HISTORY_TAKING.activities:
             issues.append(
                 _e(
-                    f"病例声明了内核不认识的 activity '{activity_id}'——发布即失败，不允许「配置了但不可达」",
+                    f"history_taking 不消费 activity '{activity_id}'",
                     field,
-                    f"允许的 id: {', '.join(ACTIVITY_IDS)}",
+                    f"允许的 id: {', '.join(HISTORY_TAKING.activities)}",
                 )
             )
             continue
@@ -545,40 +489,20 @@ def _check_activity_config(activity_id: str, config: Any, field: str, issues: li
         if not isinstance(config, dict) or not config:
             issues.append(_e(f"{field}.config 必须是非空对象（查体锚点）", f"{field}.config"))
             return
-        if not any(config.get(key) for key in ("vital_signs", "groups", "skin")):
+        if not any(config.get(key) for key in ("vital_signs", "groups", "skin")) and config.get("pain_score") is None:
             issues.append(
                 _e(
-                    f"{field}.config 未包含 vital_signs / groups / skin，无法解析任何查体项",
+                    f"{field}.config 未包含 vital_signs / groups / skin / pain_score，无法解析任何查体项",
                     f"{field}.config",
-                    "至少声明 vital_signs（关键异常体征）",
+                    "只声明本病例确实提供的检查与结果",
                 )
             )
-        return
-
-    if activity_id == "quiz":
-        questions = config.get("questions") if isinstance(config, dict) else None
-        if not isinstance(questions, list) or not questions:
-            issues.append(
-                _e(
-                    f"{field}.config 必须含非空 questions（否则面板弹出即空）",
-                    f"{field}.config",
-                    "补题目或删除该 activity 声明",
-                )
-            )
-        return
-
-    if activity_id == "nursing_record":
-        if not isinstance(config, (bool, dict)):
-            issues.append(_e(f"{field}.config 必须是对象或布尔（当前类型 {type(config).__name__}）", f"{field}.config"))
         return
 
 
 # ── 临床判断训练病例门禁 ─────────────────────────────────
 # 只在病例声明 ``workflow: "clinical_reasoning"`` 时生效；不套用到问诊病例。
 # 每条 error 都指向作者可见的 JSON 路径（field）+ 可执行的修复方向（fix_hint）。
-
-#: 六个声明面（全顶层键）—— 只属于 ``clinical_reasoning`` 病例。
-CLINICAL_CONTENT_FIELDS: tuple[str, ...] = ("scenario", "findings", "initial", "progression", "objectives", "rubric")
 
 #: 目标三组：发现 / 行动 / 沟通。
 _OBJECTIVE_GROUPS: tuple[str, ...] = ("must_notice", "must_act", "must_communicate")
@@ -733,16 +657,9 @@ def _check_clinical_scenario(c: dict, issues: list[CaseIssue]) -> None:
 def _check_clinical_findings(c: dict, issues: list[CaseIssue]) -> dict[str, _ClinicalEntry]:
     """校验可获取证据目录，返回 ``id → 条目`` 索引。"""
     index: dict[str, _ClinicalEntry] = {}
-    raw = c.get("findings")
-    if not isinstance(raw, list) or not raw:
-        issues.append(
-            _e(
-                "findings 必须是非空数组 —— 证据目录为空等于学生无据可判",
-                "findings",
-                '例如 {"findings": [{"id": "f.spo2", "label": "SpO2 88%", "kind": "vital_sign", '
-                '"critical": true, "obtainable_via": ["exam:vital_signs"]}]}',
-            )
-        )
+    raw = c.get("findings", [])
+    if not isinstance(raw, list):
+        issues.append(_e("findings 必须是数组", "findings"))
         return index
     kinds = ", ".join(_FINDING_KINDS)
     for i in range(len(raw)):
@@ -775,6 +692,8 @@ def _check_clinical_findings(c: dict, issues: list[CaseIssue]) -> dict[str, _Cli
 def _check_clinical_initial(c: dict, content: _ClinicalContent, issues: list[CaseIssue]) -> None:
     """开场状态：可见/隐藏互斥，且**每条证据都必须有获取方式**（否则永远拿不到）。"""
     raw = c.get("initial")
+    if raw is None and not content.findings:
+        return
     if not isinstance(raw, dict):
         issues.append(
             _e(
@@ -841,35 +760,36 @@ def _check_action_evidence_requirements(
         )
 
 
+def _check_notice_finding(item: dict, path: str, findings: dict[str, _ClinicalEntry], issues: list[CaseIssue]) -> None:
+    ref = item.get("finding")
+    ref_text = ref.strip() if isinstance(ref, str) else ref
+    if ref_text not in findings:
+        issues.append(
+            _e(
+                f"{path}.finding 必须引用已声明的证据（当前 {ref!r} 不存在）",
+                f"{path}.finding",
+                f"可用 id: {', '.join(sorted(findings)) or '（无）'}",
+            )
+        )
+
+
 def _check_clinical_objectives(
     c: dict, findings: dict[str, _ClinicalEntry], issues: list[CaseIssue]
 ) -> tuple[dict[str, _ClinicalEntry], dict[str, str]]:
-    """校验三类目标，返回 ``id → 条目`` 与 ``id → 所属组`` 两个索引。"""
+    """只校验作者配置的目标，返回 ``id → 条目`` 与 ``id → 所属组`` 两个索引。"""
     raw = c.get("objectives")
+    if raw is None:
+        return {}, {}
     if not isinstance(raw, dict):
-        issues.append(
-            _e(
-                "缺少 objectives —— 必须声明 must_notice / must_act / must_communicate",
-                "objectives",
-                '例如 {"must_notice": [{"id": "n.1", "label": "识别低氧", "finding": "f.spo2"}], '
-                '"must_act": [{"id": "a.1", "label": "立即给氧", "action": "启动吸氧"}], '
-                '"must_communicate": [{"id": "c.1", "label": "报告医生", "cue": "SBAR 报告 SpO2 88%"}]}',
-            )
-        )
+        issues.append(_e("objectives 必须是对象", "objectives"))
         return {}, {}
     index: dict[str, _ClinicalEntry] = {}
     groups: dict[str, str] = {}
     for group in _OBJECTIVE_GROUPS:
         path0 = f"objectives.{group}"
-        items = raw.get(group)
-        if not isinstance(items, list) or not items:
-            issues.append(
-                _e(
-                    f"{path0} 必须是非空数组 —— 目标声明为空等于这个维度没有被考核",
-                    path0,
-                    "至少声明一条（确实不需要该维度应由产品决定，不由空数组静默跳过）",
-                )
-            )
+        items = raw.get(group, [])
+        if not isinstance(items, list):
+            issues.append(_e(f"{path0} 必须是数组", path0))
             continue
         for i in range(len(items)):
             item = items[i]
@@ -882,16 +802,7 @@ def _check_clinical_objectives(
                 groups[oid] = group
             _non_empty_str(item, "label", path, issues, what="目标的可读名")
             if group == "must_notice":
-                ref = item.get("finding")
-                ref_text = ref.strip() if isinstance(ref, str) else ref
-                if ref_text not in findings:
-                    issues.append(
-                        _e(
-                            f"{path}.finding 必须引用已声明的证据（当前 {ref!r} 不存在）",
-                            f"{path}.finding",
-                            f"可用 id: {', '.join(sorted(findings)) or '（无）'}",
-                        )
-                    )
+                _check_notice_finding(item, path, findings, issues)
             elif group == "must_act":
                 _non_empty_str(item, "action", path, issues, what="学生必须完成的动作 —— 空声明无法判定")
                 _check_action_evidence_requirements(c, item, path, findings, issues)
@@ -945,14 +856,6 @@ def _check_clinical_progression(c: dict, content: _ClinicalContent, issues: list
     """未处置的推进：触发条件必须可判定，且真的改变状态。"""
     raw = c.get("progression")
     if raw is None:
-        issues.append(
-            _w(
-                "未声明 progression：学生不作为时患者状态不变（若本病例确有恶化/时限压力，请补上）",
-                "progression",
-                '例如 [{"id": "p.1", "trigger": {"kind": "time", "after_minutes": 5}, '
-                '"state_changes": {"spo2": 84}, "description": "未吸氧 → 低氧加重"}]',
-            )
-        )
         return
     if not isinstance(raw, list):
         issues.append(_e("progression 必须是数组（未处置的状态变化）", "progression"))
@@ -982,7 +885,6 @@ def _check_rubric_anchor(
     path: str,
     index: dict[str, _ClinicalEntry],
     content: _ClinicalContent,
-    covered: set[str],
     issues: list[CaseIssue],
 ) -> None:
     """单个锚点：id/label/rule/weight 合法，引用存在，且规则与引用类型一致。"""
@@ -1005,7 +907,6 @@ def _check_rubric_anchor(
         issues.append(_e(f"{path}.weight 必须是 > 0 的数字（相对权重）", f"{path}.weight"))
     obj_refs = _checked_refs(anchor, "objectives", path, content.objectives, issues, what=_OBJECTIVE_REF_LABEL)
     find_refs = _checked_refs(anchor, "findings", path, content.findings, issues, what=_FINDING_REF_LABEL)
-    covered.update(obj_refs)
     # 引用「写了但不存在」由 _checked_refs 报出；这里只补「根本没写」的情况，不重复报。
     if rule == ClinicalRubricRule.FINDING_OBSERVED:
         if not find_refs and not _declared_list(anchor, "findings"):
@@ -1041,47 +942,33 @@ def _check_rubric_anchor(
 
 
 def _check_clinical_rubric(c: dict, content: _ClinicalContent, issues: list[CaseIssue]) -> None:
-    """确定性锚点：引用必须存在、规则与引用类型必须一致、每个目标都要被锚点覆盖。"""
+    """可选的评分锚点：有声明时校验引用与规则，不强迫每个目标都评分。"""
     raw = c.get("rubric")
-    anchors = raw.get("anchors") if isinstance(raw, dict) else None
-    if not isinstance(anchors, list) or not anchors:
-        issues.append(
-            _e(
-                "rubric.anchors 必须是非空数组 —— 没有确定性锚点就没有可判分的依据",
-                "rubric.anchors",
-                '例如 {"rubric": {"anchors": [{"id": "r.1", "label": "识别低氧并及时给氧", '
-                '"rule": "objective_met", "weight": 2, "objectives": ["n.1", "a.1"]}]}}',
-            )
-        )
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        issues.append(_e("rubric 必须是对象", "rubric"))
+        return
+    anchors = raw.get("anchors", [])
+    if not isinstance(anchors, list):
+        issues.append(_e("rubric.anchors 必须是数组", "rubric.anchors"))
         return
     index: dict[str, _ClinicalEntry] = {}
-    covered: set[str] = set()
     for i in range(len(anchors)):
-        _check_rubric_anchor(anchors[i], f"rubric.anchors[{i}]", index, content, covered, issues)
-    for oid, entry in content.objectives.items():
-        if oid not in covered:
-            issues.append(
-                _e(
-                    f"目标 '{oid}' 没有任何 rubric 锚点引用 —— 学生做到了也无人判分",
-                    entry.path,
-                    "在 rubric.anchors[].objectives 里引用它，或删除该目标",
-                )
-            )
+        _check_rubric_anchor(anchors[i], f"rubric.anchors[{i}]", index, content, issues)
 
 
 def _check_clinical_reasoning(c: dict, issues: list[CaseIssue]) -> None:
     """``clinical_reasoning`` 病例的内容门禁。
 
-    规则都是**结构可判**的：证据可达性、引用完整性、目标与锚点互相覆盖。「关键证据拿不到」
-    「目标没有锚点」这类问题不能留到运行期才发现 —— 学生的判断会建立在不可能获取的证据上，
-    评分也会凭借空锚点给分。
+    场景可独立作为角色对话病例；只有声明了证据、操作或评分标准时，才检查它们的可达性与引用。
     """
     if c.get("activities"):
         issues.append(
             _e(
-                "clinical_reasoning 的 Activity 白名单当前为空（学生工作区待接入）：病例不得声明 activities —— 配置了也没有入口",
+                "clinical_reasoning 使用 findings 与 objectives 声明会话内操作，不消费旧 activities 配置",
                 "activities",
-                "删除 activities 声明；证据获取在后续切片由该 workflow 自带的阶段链声明",
+                "将可观察事实声明为 findings，将可执行操作声明为 objectives.must_act",
             )
         )
     _check_clinical_scenario(c, issues)
@@ -1190,12 +1077,7 @@ def _check_blueprint_refs(bp: dict, clue_ids: set[str], required_inquiries: list
 
 
 def _rubric_item_ids(case_data: dict | None = None) -> set[str]:
-    """该病例**解析后**的 rubric 条目 id（``dimensions[].items[].id``）。
-
-    基准 rubric + 病例启用 Activity 追加的维度（例如启用 ``nursing_record`` 时的 ``nr_01..nr_05``）
-    才是这次训练真正会用的条目集合；只按基准判定会把「护理记录·评价环节反思」这类本次确实
-    不适用的条目判成非法引用（而它恰恰是没有干预机会时最该声明不适用的一条）。
-    """
+    """该病例当前活跃 rubric 的条目 ID；退休条目另按历史声明处理。"""
     features: dict[str, bool] = {}
     if isinstance(case_data, dict):
         features = resolve_activity_flags(case_data, allowed=HISTORY_TAKING.activities)
@@ -1218,6 +1100,9 @@ def _check_blueprint_not_applicable(bp: dict, case_data: dict, issues: list[Case
         if not isinstance(entry, str) or not entry.strip():
             continue
         path = f"blueprint.not_applicable_items[{i}]"
+        if entry in LEGACY_NURSING_RECORD_ITEM_IDS:
+            issues.append(_w(f"护理记录条目 '{entry}' 已退役；保留原声明，不影响当前评分分母", path))
+            continue
         if entry not in valid:
             issues.append(
                 _e(
@@ -1438,10 +1323,8 @@ def _physical_exam_config(c: dict) -> dict:
 def validate_case(case_data: dict) -> CaseReport:
     """校验单个病例，返回报告（纯函数）。
 
-    规则按病例声明的 workflow 分流：``clinical_reasoning`` 病例走临床判断
-    门禁（证据可达性 / 引用完整性 / 锚点覆盖），其余病例（含未声明 —— 唯一**可开始**的
-    workflow 是 history_taking）走原有问诊规则。两套规则不互相套用：临床判断病例没有示例
-    对话与必询项，问诊病例没有证据目录。共用规则（时长、死字段、难度校准）对两者都生效。
+    临床格式检查场景与已声明证据/目标/评分的引用；旧问诊格式检查它实际消费的内容。
+    共用规则（时长、字段声明、难度提示）对两者都生效。
     """
     report = CaseReport(name=str(case_data.get("name", "?")))
     issues = report.issues
@@ -1461,7 +1344,6 @@ def validate_case(case_data: dict) -> CaseReport:
         _check_year_freshness(case_data, issues)
     _check_vitals_age_group(case_data, issues)
     _check_portrait_states(case_data, issues)
-    _check_completion_declaration(case_data, issues)
     _check_dead_fields(case_data, issues)
     _check_time_limit(case_data, issues)
     _check_difficulty_content(case_data, issues)
@@ -1531,35 +1413,11 @@ def _check_blueprint_families(reports: dict[str, CaseReport], cases: dict[str, d
             )
 
 
-def _check_nursing_record_consistency(reports: dict[str, CaseReport], cases: dict[str, dict]) -> None:
-    """``activities.nursing_record.config`` 类型全库统一（bool 或 dict 二选一）。"""
-    kinds: dict[str, list[str]] = {}
-    for fname, c in cases.items():
-        raw = c.get("activities")
-        declaration: dict = raw if isinstance(raw, dict) else {}
-        entry = declaration.get("nursing_record")
-        config = entry.get(ACTIVITY_CONFIG_KEY) if isinstance(entry, dict) else None
-        if config is None and entry is None:
-            continue
-        kinds.setdefault(type(config).__name__, []).append(fname)
-    if len(kinds) > 1:
-        desc = "; ".join(f"{k}({', '.join(v)})" for k, v in kinds.items())
-        for fname in cases:
-            reports[fname].issues.append(
-                _w(
-                    f"nursing_record 配置类型全库不统一：{desc}",
-                    "activities.nursing_record.config",
-                    "统一为 object（带 hints）或 bool（见字段粒度收敛决策）",
-                )
-            )
-
-
 def validate_cases(cases: dict[str, dict]) -> dict[str, CaseReport]:
     """校验一批病例（文件名 → 病例数据），含跨病例规则。"""
     reports = {fname: validate_case(c) for fname, c in cases.items()}
     _check_duplicate_patients(reports, cases)
     _check_blueprint_families(reports, cases)
-    _check_nursing_record_consistency(reports, cases)
     return reports
 
 

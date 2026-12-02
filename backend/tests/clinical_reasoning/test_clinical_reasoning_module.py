@@ -9,22 +9,19 @@
 3. 病例：``data/cases/asthma_evidence_v2.json`` 过 ``CaseDataSchema`` 与
    ``validator.validate_case``（发布门禁零 error）。
 4. ``build_clinical_rubric``：锚点 → dimensions/items，raw_max = Σ item.max。
-5. 确定性评分：空运行态得 0 且理由非空；"全达成"得满分且每条都有 evidence_refs。
-6. LLM 输出过滤：非法 id 丢弃、披露与沟通必须有原文引用、多条自然披露如实记录。
+5. 确定性评分：只给有事实判据的条目评分；未提供评分标准或不可判定的沟通不伪造得分。
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
+from models import TrainingRecord
 from modules.training.clinical_reasoning import (
     build_clinical_rubric,
-    build_turn_messages,
-    filter_reply,
     public_state_for,
     read_state,
     score_for_record,
@@ -271,9 +268,11 @@ def test_act_without_required_evidence_is_rejected_and_writes_nothing(case_data,
         asyncio.run(HANDLER.handle("act", {"objective_id": "a.nebulizer"}, ctx))
 
     detail = str(exc.value.detail)
-    # 缺的两条证据都以可读 label 点名（不是裸 id）
-    assert "SpO2 89%（室内空气）" in detail
-    assert "双肺弥漫哮鸣音" in detail
+    # 只提示如何获取缺失证据，不能把未测量、未听诊的结果提前告诉学生。
+    assert "指夹式血氧饱和度测量" in detail
+    assert "听诊双肺" in detail
+    assert "89%" not in detail
+    assert "双肺弥漫哮鸣音" not in detail
 
     db.refresh(record)
     assert read_state(record.runtime_state)["completed_objectives"] == []
@@ -294,8 +293,9 @@ def test_act_after_required_evidence_is_observed(case_data, pg_session, make_rec
     asyncio.run(HANDLER.handle("observe", {"finding_id": "f.spo2"}, ctx))
     with pytest.raises(ValidationError) as exc:
         asyncio.run(HANDLER.handle("act", {"objective_id": "a.nebulizer"}, ctx))
-    assert "双肺弥漫哮鸣音" in str(exc.value.detail)
-    assert "SpO2 89%（室内空气）" not in str(exc.value.detail)
+    assert "听诊双肺" in str(exc.value.detail)
+    assert "指夹式血氧饱和度测量" not in str(exc.value.detail)
+    assert "双肺弥漫哮鸣音" not in str(exc.value.detail)
 
     asyncio.run(HANDLER.handle("observe", {"finding_id": "f.auscultation"}, ctx))
     ok = asyncio.run(HANDLER.handle("act", {"objective_id": "a.nebulizer"}, ctx))
@@ -341,16 +341,16 @@ def test_publish_gate_rejects_unreachable_requires_findings(case_data):
 
 
 def test_projection_reports_available_and_missing_evidence(case_data):
-    """前端可读缺失证据 label：未观察时 available=False 且带可读 missing_findings。"""
+    """未观察时 available=False，missing_findings 只提示评估操作，不披露结果。"""
     state = seed_state(case_data, None)
     public = public_state_for(case_data, {STATE_KEY: state}, revision=0)
     by_id = {item["id"]: item for item in public["objectives"]["must_act"]}
 
     assert by_id["a.oxygen"]["available"] is False
-    assert by_id["a.oxygen"]["missing_findings"] == ["SpO2 89%（室内空气）"]
+    assert by_id["a.oxygen"]["missing_findings"] == ["指夹式血氧饱和度测量"]
     assert by_id["a.nebulizer"]["missing_findings"] == [
-        "SpO2 89%（室内空气）",
-        "双肺弥漫哮鸣音，呼气相延长，呼气末几乎听不到呼吸音",
+        "指夹式血氧饱和度测量",
+        "听诊双肺",
     ]
     # 无需前置证据的行动始终可执行
     assert by_id["a.position"]["available"] is True
@@ -363,6 +363,25 @@ def test_projection_reports_available_and_missing_evidence(case_data):
     by_id = {item["id"]: item for item in public["objectives"]["must_act"]}
     assert by_id["a.oxygen"]["available"] is True
     assert by_id["a.nebulizer"]["missing_findings"] == []
+
+
+def test_hidden_required_findings_never_leak_through_load_or_rejected_act(case_data, pg_session, make_record):
+    """开场投影与行动拒绝使用同一公开边界：未测血氧时只能提示测量操作。"""
+    import asyncio
+
+    from core.exceptions import ValidationError
+
+    ctx = _ctx(case_data, pg_session, make_record(runtime_state={}))
+    initial = asyncio.run(HANDLER.handle("load", {}, ctx))
+    with pytest.raises(ValidationError) as exc:
+        asyncio.run(HANDLER.handle("act", {"objective_id": "a.oxygen"}, ctx))
+
+    finding = findings_index(case_data)["f.spo2"]
+    for public_text in (json.dumps(initial.data, ensure_ascii=False), str(exc.value.detail)):
+        assert "指夹式血氧饱和度测量" in public_text
+        assert "89%" not in public_text
+        assert finding["label"] not in public_text
+        assert finding["note"] not in public_text
 
 
 def test_code_requires_findings_exist_in_case(case_data):
@@ -405,21 +424,20 @@ def test_build_clinical_rubric_without_anchors_is_empty():
 # ── 确定性评分 ─────────────────────────────────────────────────────────────
 
 
-class _FakeRecord:
-    def __init__(self, case_snapshot: dict, runtime_state: dict | None = None) -> None:
-        self.case_snapshot = case_snapshot
-        self.runtime_state = runtime_state or {}
+def _record_for_scoring(case_snapshot: dict, runtime_state: dict | None = None) -> TrainingRecord:
+    return TrainingRecord(case_snapshot=case_snapshot, runtime_state=runtime_state or {})
 
 
 def test_score_of_empty_state_is_zero_with_real_reasons(case_data):
-    result = score_for_record(_FakeRecord(case_data, {}))
+    result = score_for_record(_record_for_scoring(case_data, {}))
     assert result["total_score"] == 0
     assert result["raw_total"] == 0
     assert result["applicable_raw_max"] > 0
     items = [item for dim in result["raw_detail_scores"].values() for item in dim["items"]]
     assert items
     assert all(item["reason"] for item in items)
-    assert all(item["status"] == "scored" for item in items)
+    assert all(item["status"] == "scored" for item in items if item["score"] is not None)
+    assert any(item["status"] == "unscored_by_model" for item in items)
 
 
 def _fully_completed_state(case_data):
@@ -439,199 +457,111 @@ def _fully_completed_state(case_data):
 
 
 def test_score_of_full_completion_is_max(case_data):
-    result = score_for_record(_FakeRecord(case_data, _fully_completed_state(case_data)))
+    result = score_for_record(_record_for_scoring(case_data, _fully_completed_state(case_data)))
     assert result["raw_total"] == pytest.approx(result["applicable_raw_max"])
     assert result["total_score"] == 100
     items = [item for dim in result["raw_detail_scores"].values() for item in dim["items"]]
-    assert all(item["score"] == item["max"] for item in items)
-    # 每条都得有可追溯的证据/动作引用，而不是空数组
-    assert all(item["evidence_refs"] for item in items)
+    scored = [item for item in items if item["score"] is not None]
+    assert all(item["score"] == item["max"] for item in scored)
+    # 可判定的条目得有可追溯的证据/动作引用，而不是空数组。
+    assert all(item["evidence_refs"] for item in scored)
 
 
 def test_score_detail_scores_shape_matches_record_detail(case_data):
-    result = score_for_record(_FakeRecord(case_data, _fully_completed_state(case_data)))
+    result = score_for_record(_record_for_scoring(case_data, _fully_completed_state(case_data)))
     for dim in result["detail_scores"].values():
         assert {"id", "name", "score", "max", "items"} <= set(dim)
         for item in dim["items"]:
             assert {"id", "name", "score", "max", "reason"} <= set(item)
 
 
-# ── LLM 输出过滤 ───────────────────────────────────────────────────────────
+def test_no_rubric_has_no_numeric_score_or_invented_success():
+    from modules.training.clinical_reasoning.scoring import NO_CLINICAL_RUBRIC_MESSAGE, clinical_scoring_available
+
+    record = _record_for_scoring({"workflow": "clinical_reasoning"})
+    assert clinical_scoring_available(record) is False
+    result = score_for_record(record)
+    assert result["total_score"] is None
+    assert result["raw_total"] is None
+    assert result["raw_detail_scores"] == {}
+    assert result["strengths"] == []
+    assert result["suggestions"] == NO_CLINICAL_RUBRIC_MESSAGE
 
 
-def test_filter_drops_illegal_and_non_inquiry_ids(case_data):
-    filtered = filter_reply(
-        {
-            "reply": "家里新养了只猫……",
-            # f.spo2 是 exam 途径，f.not_exist 不存在
-            "disclosed_findings": [
-                {"id": "f.trigger_cat", "quote": "新养了只猫"},
-                {"id": "f.spo2", "quote": "新养了只猫"},
-                {"id": "f.not_exist", "quote": "新养了只猫"},
-            ],
-        },
-        case_data=case_data,
-        runtime_state={},
-        student_input="",
+def test_frozen_empty_rubric_is_not_replaced_by_case_anchors(case_data):
+    from modules.training.clinical_reasoning.scoring import clinical_scoring_available
+
+    record = _record_for_scoring(case_data)
+    record.rubric_snapshot = build_clinical_rubric({})
+    assert clinical_scoring_available(record) is False
+    assert score_for_record(record)["total_score"] is None
+
+
+def test_communication_is_unassessed_even_when_old_state_marks_it_done(case_data):
+    result = score_for_record(_record_for_scoring(case_data, _fully_completed_state(case_data)))
+    items = [item for dim in result["raw_detail_scores"].values() for item in dim["items"]]
+    unscored = [item for item in items if item["score"] is None]
+    assert unscored
+    assert all(item["status"] == "unscored_by_model" for item in unscored)
+    assert all("不判定沟通目标" in item["reason"] for item in unscored)
+    assert result["applicable_raw_max"] == sum(item["max"] for item in items if item["score"] is not None)
+    assert result["applicable_raw_max"] < result["rubric"]["raw_max"]
+    assert result["missed_content"] == []
+
+
+def test_evaluate_without_rubric_does_not_persist_zero_score(pg_session, make_record):
+    from models import Score
+    from modules.training.clinical_reasoning.scoring import NO_CLINICAL_RUBRIC_MESSAGE, evaluate_clinical_reasoning
+
+    record = make_record(case_snapshot={"workflow": "clinical_reasoning"}, scoring_status="processing")
+    assert evaluate_clinical_reasoning(record, pg_session) is None
+    assert pg_session.query(Score).filter(Score.record_id == record.id).count() == 0
+    assert record.scoring_status is None
+    assert record.scoring_error == NO_CLINICAL_RUBRIC_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_frozen_unscored_case_does_not_enter_scoring_queue(pg_session, make_record, case_data):
+    from modules.training.scoring.runner import enqueue_scoring
+
+    record = make_record(
+        case_snapshot=case_data,
+        rubric_snapshot=build_clinical_rubric({}),
+        scoring_status="pending",
     )
-    assert filtered.disclosed_ids == ["f.trigger_cat"]
+    # 没有 task_queue；若错误入队，本用例会直接失败。
+    await enqueue_scoring(object(), record.id, case_data, db=pg_session)
+    assert record.scoring_status is None
+    assert "未配置评分标准" in record.scoring_error
 
 
-def test_filter_records_every_quote_anchored_disclosure_without_quantity_cap(case_data):
-    filtered = filter_reply(
-        {
-            "reply": "家里新养了猫……我三个月前停了吸入激素……也担心它会让人发胖。",
-            "disclosed_findings": [
-                {"id": "f.trigger_cat", "quote": "新养了猫"},
-                {"id": "f.local_rx_inhaled", "quote": "三个月前停了吸入激素"},
-                {"id": "f.hormone_concern", "quote": "担心它会让人发胖"},
-            ],
-        },
-        case_data=case_data,
-        runtime_state={},
-        student_input="",
+def test_mixed_rubric_keeps_unscored_items_and_real_prompt_identity(pg_session, make_record, case_data):
+    from modules.training.clinical_reasoning.scoring import evaluate_clinical_reasoning
+    from modules.training.prompt_identity import prompt_id_from_snapshot
+
+    snapshot = {"schema_version": 2, "segments": {"system": "本次实际患者预设", "dynamic": ""}}
+    record = make_record(
+        case_snapshot=case_data,
+        runtime_state=_fully_completed_state(case_data),
+        prompt_snapshot=snapshot,
+        scoring_status="processing",
     )
-    assert filtered.disclosed_ids == ["f.trigger_cat", "f.local_rx_inhaled", "f.hormone_concern"]
+    score = evaluate_clinical_reasoning(record, pg_session)
+    assert score is not None
+    assert score.fallback is not None
+    assert score.score_meta is not None
+    assert score.fallback["kind"] == "items_unscored"
+    assert score.fallback["items"]
+    assert score.score_meta["turn_prompt_id"] == prompt_id_from_snapshot(snapshot, "clinical_reasoning")
+    assert record.scoring_status == "completed"
 
 
-def test_filter_only_accepts_communication_supported_by_student_input(case_data):
-    filtered = filter_reply(
-        {
-            "reply": "好……我知道你一直在。",
-            "communicated_objectives": [
-                {"id": "c.calming", "quote": "我会一直在旁边处理"},
-                {"id": "a.oxygen", "quote": "我会一直在旁边处理"},
-                {"id": "c.not_exist", "quote": "我会一直在旁边处理"},
-            ],
-        },
-        case_data=case_data,
-        runtime_state={},
-        student_input="我会一直在旁边处理，你先按我的节奏呼吸。",
-    )
-    assert filtered.communicated_ids == ["c.calming"]
+def test_missing_prompt_snapshot_is_not_recreated_from_current_roleplay(case_data):
+    from modules.training.scoring.runner import missing_snapshot_updates
 
-
-def test_filter_rejects_ids_without_matching_source_quote(case_data):
-    filtered = filter_reply(
-        {
-            "reply": "嗯……",
-            "disclosed_findings": [{"id": "f.trigger_cat", "quote": "家里新养了猫"}],
-            "communicated_objectives": [{"id": "c.calming", "quote": "我会一直在旁边处理"}],
-        },
-        case_data=case_data,
-        runtime_state={},
-        student_input="你现在感觉怎么样？",
-    )
-    assert filtered.disclosed_ids == []
-    assert filtered.communicated_ids == []
-
-
-def test_filter_does_not_repeat_already_observed(case_data):
-    state = seed_state(case_data, None)
-    state = merge_state(
-        base=state,
-        evidence=[evidence_entry(findings_index(case_data)["f.trigger_cat"], source="patient", message_id=3)],
-    )
-    filtered = filter_reply(
-        {
-            "reply": "刚说过了，家里新养了猫……",
-            "disclosed_findings": [{"id": "f.trigger_cat", "quote": "家里新养了猫"}],
-        },
-        case_data=case_data,
-        runtime_state={STATE_KEY: state},
-        student_input="",
-    )
-    assert filtered.disclosed_ids == []
-
-
-def test_filter_empty_reply(case_data):
-    filtered = filter_reply({"disclosed_findings": []}, case_data=case_data, runtime_state={}, student_input="")
-    assert filtered.reply == ""
-
-
-def test_patient_prompt_contains_full_background_and_id_mapping_without_clinical_notes(case_data):
-    """患者既有完整生活背景，也能把自然表达准确映射到证据 id。"""
-    ctx = SimpleNamespace(
-        case_data=case_data,
-        record=SimpleNamespace(runtime_state={}),
-        messages=[],
-        student_input="发作前在做什么？",
-    )
-
-    messages = build_turn_messages(ctx)
-    system = messages[0]["content"]
-
-    assert "发作前正在换猫砂" in system
-    assert "[f.trigger_cat]" in system
-    assert "外卖配送员" in system
-    assert "舍不得送走" in system
-    assert "重症提示" not in system
-    assert "本次发作的根源之一" not in system
-
-
-def test_patient_prompt_separates_stable_persona_from_observed_actions(case_data):
-    """现场状态随回合变化，但人设与病例前缀保持逐字节稳定。"""
-    ctx = SimpleNamespace(
-        case_data=case_data,
-        record=SimpleNamespace(runtime_state={}),
-        messages=[],
-        student_input="现在给你吸氧，感觉怎么样？",
-    )
-    initial = build_turn_messages(ctx)
-
-    state = seed_state(case_data, None)
-    state = merge_state(
-        base=state,
-        evidence=[evidence_entry(findings_index(case_data)["f.spo2"], source="observation")],
-        completed=["a.oxygen"],
-        communicated=["c.calming"],
-    )
-    ctx.record.runtime_state = {STATE_KEY: state}
-    updated = build_turn_messages(ctx)
-
-    assert updated[0]["content"] == initial[0]["content"]
-    turn_state = updated[-2]["content"]
-    assert "SpO2 89%" in turn_state
-    assert "启动吸氧" in turn_state
-    assert "安抚患者的恐惧" in turn_state
-    assert "未吸氧状态下的低氧血症" not in turn_state
-    assert updated[-1]["content"].startswith("护士的发言或动作：")
-
-
-def _ctx_with_turns(case_data: dict, *, patient_turns: int, state: dict | None = None) -> SimpleNamespace:
-    messages = [SimpleNamespace(role="student", content="说一下哪里不舒服？")]
-    for _ in range(patient_turns):
-        messages.append(SimpleNamespace(role="patient", content="喘……说不了整句"))
-        messages.append(SimpleNamespace(role="student", content="还有别的吗？"))
-    return SimpleNamespace(
-        case_data=case_data,
-        record=SimpleNamespace(runtime_state={STATE_KEY: state} if state else {}),
-        messages=messages,
-        student_input="现在给你吸氧。",
-    )
-
-
-def test_patient_escalates_when_no_grounded_action_happened(case_data):
-    """连续问诊但没有任何有依据的处置 → 患者按回合数确定性加重。"""
-    early = build_turn_messages(_ctx_with_turns(case_data, patient_turns=2))
-    assert "你的身体正在变化" not in early[-2]["content"]
-
-    mild = build_turn_messages(_ctx_with_turns(case_data, patient_turns=3))
-    assert "你的身体正在变化" in mild[-2]["content"]
-    assert "更难受" in mild[-2]["content"]
-
-    severe = build_turn_messages(_ctx_with_turns(case_data, patient_turns=6))
-    assert "明显撑不住" in severe[-2]["content"]
-
-
-def test_patient_escalation_stops_after_grounded_action(case_data):
-    """完成一次需要前置证据的处置后不再加重；只做无依据的照护动作不算处置。"""
-    state = seed_state(case_data, None)
-    position_only = merge_state(base=state, completed=["a.position"])
-    still_worse = build_turn_messages(_ctx_with_turns(case_data, patient_turns=4, state=position_only))
-    assert "你的身体正在变化" in still_worse[-2]["content"]
-
-    handled = merge_state(base=state, completed=["a.oxygen"])
-    settled = build_turn_messages(_ctx_with_turns(case_data, patient_turns=4, state=handled))
-    assert "你的身体正在变化" not in settled[-2]["content"]
-    assert "启动吸氧" in settled[-2]["content"]
+    record = _record_for_scoring(case_data)
+    record.workflow_id = "clinical_reasoning"
+    record.prompt_snapshot = None
+    updates = missing_snapshot_updates(record)
+    assert set(updates) == {"rubric_snapshot"}
+    assert updates["rubric_snapshot"]["raw_max"] > 0

@@ -34,7 +34,6 @@ from infra.queue import TaskQueue
 from infra.realtime import PgRealtimeHub
 from infra.scoring_progress import ScoringProgressTracker
 from models import Notification, SystemNotification, User
-from modules.training.session.cache import InitiativeCache
 from modules.training.session.settlement import settlement_loop
 
 log = logging.getLogger(__name__)
@@ -125,7 +124,6 @@ async def init_infra(app_state, llm_router):
         log.info("Task queue: %d workers", task_queue.max_workers)
     app_state.task_queue = task_queue
 
-    app_state.initiative_cache = InitiativeCache()
     app_state.scoring_tracker = ScoringProgressTracker()
     from infra.telemetry import FrontendErrorBuffer
 
@@ -187,6 +185,11 @@ async def init_llm(app_state, httpx_client, llm_router, metrics):
         router=llm_router,
         log_worker=log_worker,
         metrics=metrics,
+    )
+    from infra.llm.pi_client import PiPatientClient
+
+    app_state.patient_agent = PiPatientClient(
+        http=httpx_client, router=llm_router, log_worker=log_worker, metrics=metrics
     )
 
 

@@ -1,120 +1,68 @@
-# 00 — 参与开发快速指南
-> 最后更新: 2026-08-01（结构梳理）
+# 本地开发与验证
 
-> 5 分钟完成环境搭建 + 掌握提交流程。详细规范见 AGENTS.md / CONTRIBUTING.md。
+## 环境
 
-## 环境搭建
-
-### 前置工具
-
-| 工具 | 用途 | 安装 |
-|------|------|------|
-| uv | Python 环境 + 包管理（自动装 Python 3.13） | [docs.astral.sh/uv](https://docs.astral.sh/uv/getting-started/installation/) |
-| Node.js ≥20 LTS | 前端 + pnpm scripts | [nodejs.org](https://nodejs.org/) |
-| PostgreSQL 15 | 数据库 | [EDB Installer](https://www.enterprisedb.com/downloads/postgres-postgresql-downloads) (Windows) |
-| Git ≥2.40 | 版本控制 | [git-scm.com](https://git-scm.com/) |
-| DBeaver | 数据库 GUI（推荐） | [dbeaver.io](https://dbeaver.io/download/) |
-
-> Python 不需单独安装——`uv sync` 会自动下载项目所需的 Python 3.13。Windows 用户安装 Git 时勾选 "Git Bash Here"。
-
-### 克隆安装
+使用 `.nvmrc` 指定的 Node.js、`package.json` 指定的 pnpm，以及 uv。
+`uv sync` 会选择项目要求的 Python。生产数据库版本是 PostgreSQL 15。
 
 ```bash
-git clone git@github.com:fire-disposal/nursing-vp-sim.git && cd nursing-vp-sim
-pnpm install
-cd backend && uv sync && cd ..
-cd frontend && pnpm install && cd ..
+git clone git@github.com:fire-disposal/nursing-vp-sim.git
+cd nursing-vp-sim
+pnpm install --frozen-lockfile
+cd backend && uv sync --frozen && cd ..
+cp .env.example .env
 ```
 
-### PostgreSQL（Windows 快速版）
-
-1. 安装 PostgreSQL 15，组件勾选 **Server + Command Line Tools**
-2. 创建数据库：`& "C:\Program Files\PostgreSQL\15\bin\createdb.exe" -U postgres vptest`
-3. DBeaver 连接：Host=`localhost` / Port=`5432` / Database=`vptest` / User=`postgres`
-
-### 环境变量
+根目录安装已经包含 frontend 与 agent-runtime workspace，不需要分别安装。
+在 `.env` 设置本地数据库连接、JWT/加密密钥及模型配置。开发数据库与测试数据库分别创建：
 
 ```bash
-cp .env.example .env    # 填入 JWT_SECRET_KEY、FERNET_KEY、DEEPSEEK_API_KEY
+createdb -U postgres vptest
+createdb -U postgres nursing_test
 ```
+
+例如本地连接为 `postgresql://postgres:postgres@localhost:5432/vptest`。
+先 `pnpm db:migrate`，再 `pnpm dev`；后端只检查 schema，不会自动迁移。
+账号初始化使用 `.env` 配置的种子密码；`SKIP_SEED=1` 可关闭初始化。
+
+`pnpm dev` 同时启动前端、Python 后端和 Pi 患者服务。后端默认连接
+`AGENT_RUNTIME_URL=http://localhost:3001`；生产 Compose 使用内部 `agent-runtime:3001`。
+可分别运行 `pnpm dev:frontend`、`pnpm dev:backend`、`pnpm dev:agent`。
+
+在管理端 API 档案选择供应商和模型。患者默认 DeepSeek 模型为 `deepseek-flash`，
+其他供应商须填写 Pi 固定版本目录中的模型 ID；未知 ID 会明确失败。Base URL 留空使用供应商默认。
+DeepSeek 环境变量仅是可选兜底，已有数据库凭证时不要求填写。
+患者支持原生 DeepSeek、OpenAI、Anthropic、Google；旧评分、病例生成和电话仍使用 DeepSeek。
+非 DeepSeek 成本按填写的人民币单价估算，Pi 的美元估值不会直接混进人民币预算。
+
+## 验证
 
 ```bash
-# 核心变量
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/vptest
-TEST_DB_URL=postgresql://postgres:postgres@localhost:5432/nursing_test
+pnpm check
+pnpm test:frontend
+pnpm test:agent
+TEST_DB_URL=postgresql://postgres:postgres@localhost:5432/nursing_test pnpm test:backend
 ```
 
-### 启动
+后端 pytest 的 session 夹具会先 drop/create 全部模型表，必须使用可丢弃的独立测试库，
+且库名包含 `test`。即使只选纯逻辑用例，默认加载这份夹具也需要 PostgreSQL。
+测试使用假的模型调用，不需要为了自检调用真实 LLM。
+Pi 测试使用官方 faux provider，验证真实 Agent 与 HTTP 取消，不需要模型密钥。
 
-```bash
-pnpm run dev            # :8000 (backend) + :3000 (frontend)
-```
+迁移在另一个可丢弃的空库验证 `upgrade head → downgrade base → upgrade head`，
+不要在承载测试会话或业务数据的数据库上往返。
 
-首次启动后 seed 脚本会自动创建测试账号（密码在 `.env` 中配置）
+API 或权限变更后运行 `pnpm api:update`，提交生成的 OpenAPI、TypeScript 类型和权限清单。
 
-### 常见问题
+## 常见环境问题
 
-| 症状 | 解决 |
-|------|------|
-| PostgreSQL 没运行 | `Start-Service postgresql-x64-15` (PowerShell) |
-| 数据库连不上 | DBeaver 确认 `vptest` 库已建、密码正确 |
-| `uv` 未找到 | 安装 uv → 重启终端 |
-| 想清空数据库 | DBeaver 执行 `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` → 重启后端 |
-| **某页整页报 `MantineProvider was not found`**（其它页正常） | Vite 依赖预打包缓存失效，`@mantine/dates` 里内联了一份 `@mantine/core`，于是 Provider 与消费者拿到**两份 context**。修：`pnpm run dev:clean`（= 清 `node_modules/.vite` 后起 dev）——不是代码问题，别去改组件。该提示现在也直接印在页面兜底页上（`ErrorBoundary` 的 `CACHE_HINTS`） |
-| dev server 退出码 1 / HMR 后行为诡异 / 模块图过期类报错 | 同上，先 `pnpm run dev:clean` 再判断是不是代码问题 |
+- `MantineProvider was not found` 且只有部分页面失败：在 frontend 运行 `pnpm dev:clean`，
+  排除 Vite 依赖预打包缓存中的重复 context。
+- HTTP 探针统一用 `localhost`，避免 Vite 的 IPv6 监听与后端 IPv4 监听不一致。
+- 表不存在或迁移版本不匹配：检查连接目标，再对本地开发库运行 `pnpm db:migrate`。
 
+## 提交与发布
 
-## 提交与发版
-
-| 操作 | 命令 |
-|------|------|
-| 提交 | `<emoji> <type>: <描述>`（Husky 强制校验 + PR Gate 云端复核） |
-| 发版 | `pnpm run tag`（自动 tag + push → `deploy.yml`，需 `production` 环境人工审批） |
-| 回滚 | Actions → Emergency Rollback（`rollback.yml`，同样需 `production` 审批） |
-
-完整 Emoji 格式表见 [AGENTS.md](../AGENTS.md#commit-format)，分支流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
-
-## 测试
-
-后端测试为纯逻辑（无数据库依赖，约 4s）：
-
-```bash
-pnpm test:backend                        # 后端全量（无库）
-cd frontend && pnpm vitest run           # 前端
-```
-
-## 部署流水线
-
-单实例部署：唯一目标 `iomt.205716.xyz`（PR → master 时 `commit-format.yml` 自动运行提交格式 + 代码质量门禁）：
-
-| 域名 | 触发 | DB 端口 |
-|------|------|---------|
-| `iomt.205716.xyz` | 推送 `v*` tag（或 `workflow_dispatch`），经 `production` 环境审批 | 5433 |
-
-部署详情与运维见 [09-运维安全指南](09-operations.md)。
-
-## 快速参考
-
-```
-┌─ 环境 ─────────────────────────────────────┐
-│  pnpm install && uv sync && pnpm install     │
-│  cp .env.example .env                        │
-│  pnpm run dev                                │
-├─ 提交 ─────────────────────────────────────┤
-│  ✨ feat: 描述    🐛 fix: 描述               │
-├─ 发版 ─────────────────────────────────────┤
-│  pnpm run tag                                │
-│  GitHub Actions → Deploy to Production       │
-├─ 应急 ─────────────────────────────────────┤
-│  Actions → Emergency Rollback                │
-└─────────────────────────────────────────────┘
-```
-
-## 进一步阅读
-
-| 文档 | 说明 |
-|------|------|
-| [AGENTS.md](../AGENTS.md) | 完整提交格式、pnpm scripts、Hook Chain |
-| [CONTRIBUTING.md](../CONTRIBUTING.md) | 分支模型、PR 规范 |
-| [01-系统架构](01-architecture.md) | 技术栈与架构设计 |
-| [09-运维安全指南](09-operations.md) | 部署、备份、应急预案 |
+提交格式与分支流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+`pnpm run tag` 会推送 master 与版本 tag，并触发唯一生产实例的部署；没有可自主部署的测试服。
+部署与回滚步骤见 [operations.md](operations.md)。

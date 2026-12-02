@@ -6,7 +6,6 @@ export * from "./chat";
 export * from "./classes";
 export * from "./export";
 export * from "./notifications";
-export * from "./qa";
 export * from "./questionnaires";
 export * from "./scoreboard";
 export * from "./stats";

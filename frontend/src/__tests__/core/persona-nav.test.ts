@@ -155,8 +155,8 @@ describe("视角导航过滤", () => {
 	it("学生与管理是两条不相交的入口集合（个人训练只属于学生视角）", () => {
 		const studentTo = new Set(itemsOf("student").map((item) => item.to));
 		const adminTo = new Set(itemsOf("admin").map((item) => item.to));
-		// 训练/记录/问答是学生视角的日常。
-		for (const to of ["/training", "/history", "/qa"]) {
+		// 训练与记录是学生视角的日常。
+		for (const to of ["/training", "/history"]) {
 			expect(studentTo.has(to), `学生应看到 ${to}`).toBe(true);
 			expect(adminTo.has(to), `管理视角不该出现 ${to}`).toBe(false);
 		}

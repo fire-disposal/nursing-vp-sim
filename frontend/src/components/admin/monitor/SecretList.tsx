@@ -74,7 +74,7 @@ export default function SecretList({
 							</Table.Tr>
 						)}
 						{[...secrets]
-							.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+							.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
 							.map((s) => {
 								const cost = Number(s.monthly_cost_used ?? 0);
 								const limit = s.monthly_cost_limit ?? null;
@@ -96,7 +96,7 @@ export default function SecretList({
 														background: STATUS_DOT[s.status] || "var(--mantine-color-dimmed)",
 													}}
 												/>
-												<Text fw={600}>{s.label}</Text>
+												<Stack gap={2}><Text fw={600}>{s.label}</Text><Text size="xs" c="dimmed">{s.provider ?? "deepseek"} · {s.model_override || "按任务默认模型"}</Text></Stack>
 												{isDisabled && (
 													<Text size="xs" c="dimmed" opacity={0.5}>
 														已停用

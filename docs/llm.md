@@ -1,39 +1,32 @@
 # 05 — LLM 与评分：当前入口和量尺边界
 
-> 更新：2026-09-27。本文描述机制，**不证明评分已校准或具备教学效度**。
+> 更新：2026-12-02。本文描述机制，**不证明评分已校准或具备教学效度**。
 > 评分机制改进已在历史 W4 落地（锚点送达、原始精度、证据引用、空反馈、等第政策、可比性分组）；
 > 当前批次不扩建校准机制。**教师校准未完成**，能力等第在 [评分校准工作区](calibration/README.md) 的阈值签字通过前恒不启用。
 > 旧 DB 动态 prompt、管理端在线调分及过时参数表不再作为实现说明。
 
-## 一、代码导航
+## 一、患者生成与评价分开
 
-| 责任 | 入口 |
-|---|---|
-| 外部 LLM 调用 | `backend/infra/llm/client.py`，训练评分通过 `LLMClient` 调用 |
-| LLM 配置与调用策略 | `backend/infra/llm/profile.py`；具体参数以代码与当前配置为准，不在本文复制常量表 |
-| 患者提示词 | `backend/modules/training/prompts/patient.py`，由 workflow 与上下文装配消费 |
-| 评分/反馈提示词 | `backend/modules/training/prompts/scoring.py` |
-| 评分标准 | `backend/modules/training/scoring/rubric.json`、`rubric_loader.py`、`rubric.py` |
-| 模型评分输入 | `backend/modules/training/scoring/prompt_builder.py`、`engine.py` |
-| 结果校验、量尺与展示投影 | `backend/modules/training/scoring/validation.py`、`mapping.py` |
-| 证据引用定位 | `backend/modules/training/scoring/evidence.py`（纯函数：原文 → Message/Action/产物） |
-| 任务边界与适用性 | `backend/modules/training/blueprint.py`、`backend/schemas/case_schema.py`（`blueprint`） |
-| 关键选择投影 | `backend/modules/training/scoring/review_focus.py` |
-| 等第政策（阈值与标签单源） | `backend/modules/training/scoring/grade_policy.py` |
-| 可比性分组 | `backend/modules/training/scoring/comparability.py` |
-| 判例入选规则（历史校准资产） | [校准工作区](calibration/README.md)（可执行规则已删，见 git 历史） |
-| 异步作业与重评快照 | `backend/modules/training/scoring/runner.py` |
-| 有效成绩与统计范围 | `backend/modules/training/scoring/grade_scope.py` |
-| 记录与复核 | `backend/models/training.py`、`backend/modules/training/router/score_review.py` |
+患者生成已统一为 Pi Agent；角色预设、病例事实与已发生现场状态分开注入，
+模型思考力度独立配置。患者不读取评分目标，也不替学生完成动作。
+具体运行和供应商配置见 [开发说明](onboarding.md)；改造理由见 [改革决策](practice-reset-20261202.md)。
 
-提示词当前是代码内容，经 `core/template.py` 渲染；本文不再保留“从可变 prompt_templates 表加载、管理员原地热改模板”的旧架构说明。19-E1 若因真实实验需求启动，只允许发布不可变上下文 revision 并由任务钉住。调用成本、错误与运行排查见 [运维指南](operations.md) 和 [LLM 排查](ops/llm-troubleshooting.md)。
+病史采集保留既有 LLM 评价；证据训练按作者声明的锚点评价实际事件。
+没有 rubric 时训练仍可完成和复盘，但不创建零分 Score、不进入评分队列。
+未自动判断的沟通项标为系统未判定，从自动分母排除；混合量表标明部分未评分，
+全部不可评时仅保留会话复盘。不能把按钮完成情况解释为已经理解学生的推理。
+
+旧记录使用当时保存的病例、rubric 与患者提示词身份；缺失的旧提示词身份保持未知，
+不使用今天的角色模板补写。历史评分和研究数据不因执行器改革而重算。
+
+以下量尺说明主要适用于既有病史采集评分，历史护理评估仅在原记录中继续读取。
 
 ## 二、评分机制
 
 1. 训练记录保存病例、患者 prompt 与 rubric 快照；患者 prompt 快照不等于评分 prompt 已被冻结；评分提示词的内容身份另存于 `scores.score_meta.scoring_prompt_id`。
-2. 评分输入包含：**逐条行为锚点**（`build_scoring_criteria` 输出每个条目的 0/1/2 锚点，标题与真实量尺一致）、**本次任务边界**（病例蓝图：必须覆盖/情境相关/关键遗漏/可接受证据/典型错误/不适用条目/是否有干预观察机会）、对话原文、已记录的查体动作结果与已提交（冻结）的护理评估。四者缺一即视为证据不完整，由对应字段如实标注。
+2. 评分输入包含：**逐条行为锚点**（`build_scoring_criteria` 输出每个条目的 0/1/2 锚点，标题与真实量尺一致）、**本次任务边界**（病例蓝图：必须覆盖/情境相关/关键遗漏/可接受证据/典型错误/不适用条目/是否有干预观察机会）、对话原文、已记录的查体动作结果与已提交（冻结）的护理评估。新的训练不再提供护理评估写入工具，评价只使用本次实际可获得的证据；历史记录仍可读取原有评估。
 3. 逐项结果经解析、量尺钳制、幻觉维度剔除与缺失维度注入；**总分 = Σ条目原始分**，维度自评分只作展示快照。
-4. 展示映射为 `round(raw_total / applicable_raw_max * 100)`：`applicable_raw_max` 是**本次适用的**原始满分 —— 病例声明不适用的条目（`blueprint.not_applicable_items`）不进分母，因此"无干预观察机会"这类不适用不会变成扣分。基础 rubric 19 项 × 2 = 38；启用护理记录维度追加 5 项（48）。
+4. 展示映射为 `round(raw_total / applicable_raw_max * 100)`：`applicable_raw_max` 是**本次适用的**原始满分 —— 病例声明不适用的条目（`blueprint.not_applicable_items`）不进分母，因此"无干预观察机会"这类不适用不会变成扣分。基础 rubric 19 项 × 2 = 38；历史记录可能包含护理评估追加项，按其冻结量表读取。
 5. **原始精度与展示投影分列**：`scores.raw_detail_scores` 保存原始刻度的逐项分/上限/状态/证据引用，`scores.detail_scores` 只是展示投影（×factor 取整）。教师复核编辑原始条目、不复核取整后的展示项；不改条目提交时总分不变。历史记录没有原始层（NULL），只能按展示层反推并标注基准来源（`review_basis=legacy_display_derived`）。
 6. 条目状态区分原因：`not_applicable`（病例声明不适用，score=null，不进分母）、`scored`（学生应做未做记 0 并说明要求与上下文）、`unscored_by_model`（模型未判定 → 记录级 fallback，**不进统计**，不冒充学生 0 分）。证据引用由服务端确定性定位；定位失败标 `evidence_verified=false`，界面显示"未能定位证据"。
 7. 反馈允许为空：`weaknesses`/`missed_content` 可以是空数组并附 `explained_empty`（落库于 `score_meta.feedback_note`）；只有字段缺失/类型非法才触发补全重试。前端对空反馈给明确空态。

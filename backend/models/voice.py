@@ -51,7 +51,7 @@ class VoiceCallLog(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"))
     record_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("training_records.id"), nullable=True)
     direction: Mapped[str] = mapped_column(String(10))  # "tts"
     text_length: Mapped[int] = mapped_column(Integer, default=0)

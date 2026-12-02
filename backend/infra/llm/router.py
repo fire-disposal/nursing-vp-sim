@@ -68,6 +68,7 @@ class EnvConfig:
 
     id: int = -1
     label: str = "DeepSeek (env)"
+    provider: str = "deepseek"
     api_key: str = ""
     base_url: str = ""
     status: str = "active"
@@ -87,13 +88,21 @@ class EnvConfig:
 _env_fallback: EnvConfig | None = None
 
 
-def estimate_next_call_cost_cny(purpose: str, model: str | None = None) -> float:
+def estimate_next_call_cost_cny(
+    purpose: str, model: str | None = None, *, price_input: float | None = None, price_output: float | None = None
+) -> float:
     """预调用成本估算 —— 预算闸门用。按用途 ``max_tokens`` 全量输出 + 假定输入规模计费。"""
     from infra.llm.profile import get_llm_config, get_model
     from infra.llm.token_counter import estimate_cost_cny
 
     max_tokens = int(get_llm_config(purpose).get("max_tokens") or 0)
-    return estimate_cost_cny(BUDGET_ASSUMED_PROMPT_TOKENS, max_tokens, model=model or get_model(purpose))
+    return estimate_cost_cny(
+        BUDGET_ASSUMED_PROMPT_TOKENS,
+        max_tokens,
+        model=model or get_model(purpose),
+        price_input=price_input,
+        price_output=price_output,
+    )
 
 
 async def get_env_fallback_state() -> dict:
@@ -124,6 +133,7 @@ class ProfileRouter:
         self._profiles: dict[int, Any] = {}
         self._global_degraded_until: datetime | None = None
         self._state_lock = threading.Lock()
+        self._last_refresh_ts: dict[int, float] = {}
         self._last_persist_ts: dict[int, float] = {}
         # key 级预算闸门冷却（profile.id → 截止时刻）；进程内状态，重启清零
         self._budget_blocked: dict[int, datetime] = {}
@@ -162,7 +172,12 @@ class ProfileRouter:
         if blocked_until and now < blocked_until:
             return True
         used = float(getattr(config, "monthly_cost_used", 0) or 0)
-        estimate = estimate_next_call_cost_cny(purpose, getattr(config, "model_override", None))
+        estimate = estimate_next_call_cost_cny(
+            purpose,
+            getattr(config, "model_override", None),
+            price_input=float(getattr(config, "price_input_per_1m", 0) or 0),
+            price_output=float(getattr(config, "price_output_per_1m", 0) or 0),
+        )
         if used + estimate <= limit:
             self._budget_blocked.pop(config.id, None)
             return False
@@ -196,28 +211,12 @@ class ProfileRouter:
 
             binding = self._bindings.get(purpose)
             if binding:
-                last_check = getattr(binding, "_last_db_check", 0.0)
+                last_check = self._last_refresh_ts.get(binding.id, 0.0)
                 if _time.monotonic() - last_check > 5.0:
                     refresh_id = binding.id
-                    binding._last_db_check = _time.monotonic()
+                    self._last_refresh_ts[binding.id] = _time.monotonic()
 
-            # Fast path: cached active binding — return immediately
-            if binding and binding.status == "active" and not self._budget_blocked_now(binding, purpose, now):
-                self._remember_model(binding, purpose)
-                return binding
-            if binding and binding.status == "degraded" and not self._budget_blocked.get(binding.id):
-                if binding.degraded_until and now < ensure_utc(binding.degraded_until):
-                    pass
-                else:
-                    binding.status = "active"
-                    binding.degraded_reason = None
-                    binding.degraded_until = None
-                    binding.consecutive_failures = 0
-                    if not self._budget_blocked_now(binding, purpose, now):
-                        self._remember_model(binding, purpose)
-                        return binding
-
-        # Phase 2: no lock — sync DB refresh (avoids blocking event loop)
+        # Phase 2: refresh before selection; DB I/O must not hold the state lock.
         if refresh_id is not None:
             self._refresh_profile_from_db(refresh_id)
 
@@ -227,9 +226,16 @@ class ProfileRouter:
                 self._profiles.values(),
                 key=lambda p: (getattr(p, "priority", 0), getattr(p, "id", 0)),
             )
+            # 优先沿用刷新后的绑定；与候选档案共用同一套可用性判断。
+            binding = self._bindings.get(purpose)
+            if binding is not None:
+                sorted_profiles = [binding, *(p for p in sorted_profiles if p.id != binding.id)]
             budget_blocked = 0
             unavailable = 0
             for p in sorted_profiles:
+                # 原生多供应商目前服务患者 Agent。旧评分/生成传输只支持 DeepSeek。
+                if purpose != "patient_turn" and (getattr(p, "provider", None) or "deepseek") != "deepseek":
+                    continue
                 if p.status == "active":
                     if self._budget_blocked_now(p, purpose, now):
                         budget_blocked += 1
@@ -259,8 +265,7 @@ class ProfileRouter:
                 )
 
         # Last resort: env fallback
-        # 注意：**不写入 _bindings**。若把 env 单例缓存进 binding，Phase 1 快路径会永久
-        # 命中它（它自己是 active），DB 密钥从此不再被重新探测 —— 只有重启才能恢复。
+        # 不缓存 env 绑定：下次调用仍需优先探测 DB 密钥。
         # env 兜底是 worker-local 的进程内状态：call_count/total_cost/熔断 TTL 各 worker
         # 各记一份，重启清零（见 get_env_fallback_state / EnvConfig 注释）。
         from core.config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL
@@ -285,7 +290,8 @@ class ProfileRouter:
             return cfg
 
         with self._state_lock:
-            self._global_degraded_until = now + timedelta(seconds=GLOBAL_DEGRADED_TTL_SECONDS)
+            if not any(p.status == "active" for p in self._profiles.values()):
+                self._global_degraded_until = now + timedelta(seconds=GLOBAL_DEGRADED_TTL_SECONDS)
         raise RuntimeError(f"purpose={purpose} 无可用密钥")
 
     def get_api_key(self, config) -> str:
@@ -351,7 +357,7 @@ class ProfileRouter:
                         config.degraded_until = now + timedelta(seconds=DEGRADED_TTL_SECONDS)
                         config.degraded_reason = reason or "consecutive_failures"
                 config.call_count_today += 1
-                if success:
+                if total_tokens:
                     config.total_tokens_today += total_tokens or 0
                     config.total_cost_today += self._call_cost_cny(
                         config, prompt_tokens, completion_tokens, model, cache_hit_tokens, now
@@ -368,6 +374,7 @@ class ProfileRouter:
             if not profile:
                 return
 
+            previous_health = (profile.status, profile.degraded_reason, profile.degraded_until)
             now = datetime.now(UTC)
             if success:
                 profile.consecutive_failures = 0
@@ -395,20 +402,23 @@ class ProfileRouter:
             if profile.status == "active":
                 profile.last_used_at = now
             profile.call_count_today = (profile.call_count_today or 0) + 1
-            if success:
+            if total_tokens:
                 profile.total_tokens_today = (profile.total_tokens_today or 0) + (total_tokens or 0)
                 cost = self._call_cost_cny(config, prompt_tokens, completion_tokens, model, cache_hit_tokens, now)
                 profile.total_cost_today = float(profile.total_cost_today or 0) + cost
                 profile.monthly_cost_used = float(profile.monthly_cost_used or 0) + cost
 
-            if (success or profile.status == "degraded") and _time.monotonic() - self._last_persist_ts.get(
-                config.id, 0
-            ) > 5:
+            # 熔断/恢复不能等统计节流，否则下一次 DB 刷新会覆盖尚未落库的健康状态。
+            health_changed = (profile.status, profile.degraded_reason, profile.degraded_until) != previous_health
+            if health_changed or (
+                (success or profile.status == "degraded")
+                and _time.monotonic() - self._last_persist_ts.get(config.id, 0) > 5
+            ):
                 should_persist = True
                 persist_profile = profile
                 self._last_persist_ts[config.id] = _time.monotonic()
 
-        # Persist outside lock to avoid blocking event loop
+        # DB I/O must not hold the state lock.
         if should_persist and persist_profile:
             self._persist_stats(persist_profile)
 
@@ -471,7 +481,7 @@ class ProfileRouter:
         """Refresh a single profile from DB. Caller MUST NOT hold _state_lock.
 
         刷新出来的新对象必须同时替换 ``_bindings`` 里指向同 id 的旧对象 —— 否则
-        ``select()`` 的快路径会一直返回旧对象，而 ``report_result`` 写入的是
+        ``select()`` 会优先返回旧对象，而 ``report_result`` 写入的是
         ``_profiles`` 里的新对象，两者数字永久分叉（成本累积、预算闸门、status 读取
         都会看到过期值）。
         """
@@ -481,6 +491,18 @@ class ProfileRouter:
             fresh = LLMDataService.get_profile(profile_id)
             if fresh:
                 with self._state_lock:
+                    current = self._profiles.get(profile_id)
+                    if current is not None:
+                        # 统计每 5 秒落库一次；配置刷新不能回拨尚未落库的计数。
+                        for field in (
+                            "call_count_today",
+                            "total_tokens_today",
+                            "total_cost_today",
+                            "monthly_cost_used",
+                        ):
+                            setattr(fresh, field, max(getattr(fresh, field, 0) or 0, getattr(current, field, 0) or 0))
+                        if current.status == fresh.status:
+                            fresh.consecutive_failures = getattr(current, "consecutive_failures", 0)
                     self._profiles[profile_id] = fresh
                     for purpose, bound in self._bindings.items():
                         if getattr(bound, "id", None) == profile_id:

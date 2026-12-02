@@ -56,6 +56,7 @@ class ApiSecretService:
                 {
                     "id": s.id,
                     "label": s.label,
+                    "provider": s.provider,
                     "key_suffix": s.api_key[-4:] if s.api_key and len(s.api_key) >= 4 else "****",
                     "base_url": s.base_url or "",
                     "status": s.status,
@@ -82,6 +83,8 @@ class ApiSecretService:
             raise ValidationError("base_url 必须以 http:// 或 https:// 开头")
 
         raw_key = data.get("raw_key", "")
+        if data.get("provider", "deepseek") != "deepseek" and not (data.get("model_override") or "").strip():
+            raise ValidationError("请选择该供应商的模型 ID")
         for existing in self.db.query(ApiSecret).all():
             if existing.api_key == raw_key:
                 raise ConflictError("该 API Key 已存在，请勿重复添加")
@@ -89,8 +92,9 @@ class ApiSecretService:
         with unit_of_work(self.db, conflict_detail="创建密钥失败"):
             s = ApiSecret(
                 label=data["label"],
+                provider=data.get("provider", "deepseek"),
                 api_key=raw_key,
-                base_url=data.get("base_url", ""),
+                base_url=data.get("base_url") or "",
                 price_input_per_1m=data.get("price_input_per_1m", 0),
                 price_output_per_1m=data.get("price_output_per_1m", 0),
                 monthly_cost_limit=data.get("monthly_cost_limit"),
@@ -116,9 +120,16 @@ class ApiSecretService:
         s = self.db.query(ApiSecret).filter(ApiSecret.id == secret_id).first()
         if not s:
             raise ValidationError("密钥不存在")
+        provider = data.get("provider") or s.provider
+        model = data.get("model_override", s.model_override)
+        if provider != "deepseek" and not (model or "").strip():
+            raise ValidationError("请选择该供应商的模型 ID")
+        if data.get("base_url") and not re.match(r"^https?://", data["base_url"]):
+            raise ValidationError("base_url 必须以 http:// 或 https:// 开头")
         with unit_of_work(self.db, conflict_detail="更新密钥失败"):
             editable = (
                 "label",
+                "provider",
                 "base_url",
                 "price_input_per_1m",
                 "price_output_per_1m",
@@ -129,7 +140,11 @@ class ApiSecretService:
             changed: dict[str, dict[str, object]] = {}
             for field in editable:
                 val = data.get(field)
-                if val is not None and getattr(s, field) != val:
+                if (
+                    field in data
+                    and (val is not None or field in {"monthly_cost_limit", "model_override"})
+                    and getattr(s, field) != val
+                ):
                     changed[field] = {"before": getattr(s, field), "after": val}
                     setattr(s, field, val)
             if changed:
@@ -179,8 +194,10 @@ def list_secrets(current_user: _Manager, db: DbSession):
 
 
 @router.post("/secrets", status_code=201, response_model=SecretCreateResponse)
-def create_secret(data: ApiSecretCreate, current_user: _Manager, db: DbSession, request: Request):
-    return ApiSecretService(db).create(data.model_dump(), request=request)
+async def create_secret(data: ApiSecretCreate, current_user: _Manager, db: DbSession, request: Request):
+    created = ApiSecretService(db).create(data.model_dump(), request=request)
+    await request.app.state.llm_router.load_from_db()
+    return created
 
 
 @router.put("/secrets/{secret_id}", response_model=OkResponse)
@@ -213,22 +230,37 @@ async def delete_secret(
 
 async def _test_secret(secret, client: httpx.AsyncClient, timeout: float = 10) -> dict:
     api_key = secret.api_key
-    base_url = secret.base_url or ""
+    provider = getattr(secret, "provider", None) or "deepseek"
+    defaults = {
+        "deepseek": "https://api.deepseek.com",
+        "openai": "https://api.openai.com",
+        "anthropic": "https://api.anthropic.com",
+        "google": "https://generativelanguage.googleapis.com",
+    }
+    base_url = (secret.base_url or defaults[provider]).rstrip("/")
+    api_version = "v1beta" if provider == "google" else "v1"
+    url = base_url if base_url.endswith(("/v1", "/v1beta")) else f"{base_url}/{api_version}"
+    headers = {"Authorization": f"Bearer {api_key}"}
+    if provider == "anthropic":
+        headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
+    elif provider == "google":
+        headers = {"x-goog-api-key": api_key}
     try:
         t0 = time.monotonic()
         resp = await client.get(
-            f"{base_url}/v1/models",
-            headers={"Authorization": f"Bearer {api_key}"},
+            f"{url}/models",
+            headers=headers,
+            timeout=timeout,
         )
         latency = int((time.monotonic() - t0) * 1000)
         return {
             "base_url": base_url,
-            "ok": resp.status_code < 500,
+            "ok": resp.is_success,
             "status_code": resp.status_code,
             "latency_ms": latency,
         }
-    except Exception as e:
-        return {"base_url": base_url, "ok": False, "error": str(e)[:200]}
+    except httpx.HTTPError:
+        return {"base_url": base_url, "ok": False, "error": "无法连接模型目录接口"}
 
 
 @router.post("/secrets/test-all", response_model=TestAllResultsResponse)

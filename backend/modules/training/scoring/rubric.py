@@ -63,6 +63,10 @@ _NURSING_RECORD_DIMENSION = {
 }
 
 
+# 历史病例排除项仍可引用这些真实 ID；新训练不再启用该维度。
+LEGACY_NURSING_RECORD_ITEM_IDS = frozenset(item["id"] for item in _NURSING_RECORD_DIMENSION["items"])
+
+
 def build_final_rubric(base_rubric: dict, features: dict | None = None) -> dict:
     """返回最终评分 rubric（深拷贝，不修改入参）。
 

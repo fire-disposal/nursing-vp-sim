@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Modal, NativeSelect, SimpleGrid, Stack, Text } from "@mantine/core";
 import { schemaResolver, useForm } from "@mantine/form";
 import { IconEye, IconEyeOff } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -31,11 +31,12 @@ export default function SecretModal({
 	const form = useForm<SecretFormValues>({
 		initialValues: {
 			label: "",
-			baseUrl: "https://api.deepseek.com",
+			provider: "deepseek",
+			baseUrl: "",
 			rawKey: "",
 			monthlyLimit: null,
-			priceInput: 0.5,
-			priceOutput: 0.5,
+			priceInput: null,
+			priceOutput: null,
 			priority: 0,
 			modelOverride: null,
 		},
@@ -46,11 +47,12 @@ export default function SecretModal({
 		if (open) {
 			form.setValues({
 				label: secret?.label ?? "",
-				baseUrl: secret?.base_url || "https://api.deepseek.com",
+				provider: secret?.provider ?? "deepseek",
+				baseUrl: secret?.base_url || "",
 				rawKey: "",
 				monthlyLimit: secret?.monthly_cost_limit ?? null,
-				priceInput: secret?.price_input_per_1m ?? 0.5,
-				priceOutput: secret?.price_output_per_1m ?? 0.5,
+				priceInput: secret?.price_input_per_1m ?? null,
+				priceOutput: secret?.price_output_per_1m ?? null,
 				priority: secret?.priority ?? 0,
 				modelOverride: secret?.model_override ?? null,
 			});
@@ -64,18 +66,20 @@ export default function SecretModal({
 			form.setFieldError("rawKey", "创建时必须填写 API Key");
 			return;
 		}
+		if (values.priceInput == null || values.priceOutput == null) return;
 		try {
 			const common = {
+				provider: values.provider,
 				monthly_cost_limit: values.monthlyLimit,
 				price_input_per_1m: values.priceInput,
 				price_output_per_1m: values.priceOutput,
 				priority: values.priority,
-				model_override: values.modelOverride ?? undefined,
+				model_override: values.modelOverride?.trim() || null,
 			};
 			if (isEdit) {
 				await updateSecret(secret.id, {
 					label: values.label.trim(),
-					base_url: values.baseUrl?.trim() || "https://api.deepseek.com",
+					base_url: values.baseUrl?.trim() || "",
 					...common,
 				});
 				success("密钥已更新");
@@ -83,7 +87,7 @@ export default function SecretModal({
 				await createSecret({
 					label: values.label.trim(),
 					raw_key: values.rawKey?.trim() ?? "",
-					base_url: values.baseUrl?.trim() || "https://api.deepseek.com",
+					base_url: values.baseUrl?.trim() || "",
 					...common,
 				});
 				success("密钥已创建");
@@ -115,6 +119,8 @@ export default function SecretModal({
 		>
 				<form onSubmit={form.onSubmit(onSubmit)}>
 					<Stack gap="sm">
+						<NativeSelect label="模型供应商" data={[{ value: "deepseek", label: "DeepSeek" }, { value: "openai", label: "OpenAI" }, { value: "anthropic", label: "Anthropic" }, { value: "google", label: "Google" }]} value={form.values.provider} onChange={(event) => { form.setFieldValue("provider", event.currentTarget.value as SecretFormValues["provider"]); form.setFieldValue("baseUrl", ""); form.setFieldValue("modelOverride", null); form.setFieldValue("priceInput", null); form.setFieldValue("priceOutput", null); }} />
+						<Text size="xs" c="dimmed">原生多模型目前用于患者会话；既有病例生成与病史采集评分仍使用 DeepSeek。</Text>
 						<TextInput
 							label="标签" withAsterisk
 							placeholder="如: DeepSeek 个人账号"
@@ -122,7 +128,7 @@ export default function SecretModal({
 						/>
 						<TextInput
 							label="API 端点 (Base URL)"
-							placeholder="https://api.deepseek.com"
+							placeholder="留空使用供应商默认端点"
 							{...form.getInputProps("baseUrl")}
 						/>
 						{!isEdit && (
@@ -171,9 +177,9 @@ export default function SecretModal({
 								step="0.01"
 								min="0"
 								{...form.getInputProps("priceInput")}
-								value={form.values.priceInput}
+								value={form.values.priceInput ?? ""}
 								onChange={(e) =>
-									form.setFieldValue("priceInput", e.currentTarget.valueAsNumber || 0)
+									form.setFieldValue("priceInput", e.currentTarget.value === "" ? null : e.currentTarget.valueAsNumber)
 								}
 							/>
 							<TextInput
@@ -182,17 +188,17 @@ export default function SecretModal({
 								step="0.01"
 								min="0"
 								{...form.getInputProps("priceOutput")}
-								value={form.values.priceOutput}
+								value={form.values.priceOutput ?? ""}
 								onChange={(e) =>
-									form.setFieldValue("priceOutput", e.currentTarget.valueAsNumber || 0)
+									form.setFieldValue("priceOutput", e.currentTarget.value === "" ? null : e.currentTarget.valueAsNumber)
 								}
 							/>
 						</SimpleGrid>
 						<Text size="xs" c="dimmed" mt={-8}>
-							成本统计按这两个单价折算；不同供应商/模型定价不同，别沿用默认值
+							预算与成本统计按这里填写的人民币单价计算；请按你的计费合同填写。Pi 返回的美元估算仅供诊断，不计入人民币账目。
 						</Text>
 						<TextInput
-							label="优先级 (数字越大越优先)" withAsterisk
+							label="优先级 (数字越小越优先)" withAsterisk
 							type="number"
 							step="1"
 							min="0"
@@ -207,8 +213,8 @@ export default function SecretModal({
 							}
 						/>
 						<TextInput
-							label="模型覆盖 (可选)"
-							placeholder="如: deepseek-v4-pro"
+							label={form.values.provider === "deepseek" ? "模型名称（可选）" : "模型名称（必填）"}
+							placeholder={form.values.provider === "deepseek" ? "留空：患者会话使用 deepseek-flash" : "供应商支持的具体模型 ID"}
 							{...form.getInputProps("modelOverride")}
 							value={form.values.modelOverride ?? ""}
 							onChange={(e) =>

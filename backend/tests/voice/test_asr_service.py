@@ -268,7 +268,7 @@ class TestResolveAccess:
         monkeypatch.setattr("core.websocket_auth.SessionLocal", lambda: _AuthSession(user))
         monkeypatch.setattr(
             "core.websocket_auth._set_user_permissions",
-            lambda u, db, p, s: u.set_permissions_cache({"qa_access"}) or True,
+            lambda u, db, p, s: u.set_permissions_cache({"case_manage"}) or True,
         )
         assert resolve_ws_access(12) is False
 

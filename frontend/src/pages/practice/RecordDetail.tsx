@@ -15,7 +15,6 @@ import { WIDTH } from "@/config/layout-scale";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useScoringRetry } from "@/hooks/useScoringRetry";
 import { useQuestionnaire } from "@/hooks/useQuestionnaire";
-import type { SessionDetailFields } from "@/engine/training-record-types";
 import { getExistingTrainingRecordId } from "@/utils/error";
 import { downloadRecordDetail } from "@/utils/export-record";
 import { getScoreDenominator, toScoreData } from "@/utils/score";
@@ -162,12 +161,9 @@ export default function RecordDetail() {
 		typeof record.review_focus_note === "string" ? record.review_focus_note : "";
 
 	const messages = (record.messages as MessageData[] | undefined) ?? [];
-	// 生成类型尚未重生成（本次新增 nursing_record_submitted_at、terminal_reason）：
-	// 按会话字段视图读取，待 main 重生成后此处可退回直读。
-	const detail = record as typeof record & SessionDetailFields;
-	const sheet = detail.nursing_record_sheet as Record<string, string> | null | undefined;
-	const nursingSubmittedAt = detail.nursing_record_submitted_at ?? null;
-	const terminalReason = detail.terminal_reason ?? null;
+	const sheet = record.nursing_record_sheet as Record<string, string> | null | undefined;
+	const nursingSubmittedAt = record.nursing_record_submitted_at ?? null;
+	const terminalReason = record.terminal_reason ?? null;
 	// 系统终止 vs 学生主动完成：来源不同，复盘时的解读完全不同
 	const terminalNotice =
 		terminalReason === "timeout"

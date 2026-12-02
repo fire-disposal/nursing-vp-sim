@@ -6,14 +6,9 @@ import { accessHeaders } from "@/utils/accessContext";
 /**
  * DemoTTSPlayer —— 演示电话的**独立** TTS 播放器。
  *
- * 与训练链路的 `TTSManager` 完全分开：后者挂在 MessageBus 上、按训练记录播报 SSE 回复，
- * 演示页既不该建 record，也不该复用它的状态。这里只保留两者共同的**线路契约**：
- *   - 请求仍是 PCM 24kHz / 16-bit / 单声道 的字节流（与训练链路同一个播放内核）；
- *   - 鉴权仍是 `Authorization: Bearer <jwt>`。
- *
- * 但端点不同：`POST /api/voice-demo/tts/stream`，body 是
- * `{text, emotion_state, section_id, speaker?}`，响应头 `X-TTS-Emotion` /
- * `X-TTS-Voice` / `X-TTS-Sample-Rate` 回显**服务端实际使用**的情绪与音色。
+ * 使用 PCM 24kHz / 16-bit / 单声道字节流，鉴权为 Bearer JWT。
+ * 端点是 `POST /api/voice-demo/tts/stream`，body 为
+ * `{text, emotion_state, section_id, speaker?}`；响应头回显实际情绪、音色和采样率。
  *
  * 能力：
  *   1. 逐句流水线：一句话在句读处就送去合成，不等整段说完；

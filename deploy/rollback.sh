@@ -125,7 +125,7 @@ list_versions() {
     echo "  ┌────────────────────────────────────────────────────────────┐"
     local i=1
     while [[ $i -le $total ]]; do
-        IFS='|' read -r ver ts _ _ _ event <<< "${entries[$((i-1))]}"
+        IFS='|' read -r ver ts _ _ _ event _ <<< "${entries[$((i-1))]}"
         local mark=""
         local event_label=""
         if [[ $i -eq $current ]]; then
@@ -146,12 +146,15 @@ list_versions() {
 write_override() {
     local backend_img=$1
     local frontend_img=$2
+    local agent_img=$3
     cat > "$ROLLBACK_OVERRIDE" <<EOF
 services:
   backend:
     image: ${backend_img}
   frontend:
     image: ${frontend_img}
+  agent-runtime:
+    image: ${agent_img}
 EOF
 }
 
@@ -200,9 +203,10 @@ append_rollback_history() {
     local backend_img=$2
     local frontend_img=$3
     local target_rev=$4
+    local agent_img=$5
     local ts
     ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    echo "${ver}|${ts}|${backend_img}|${frontend_img}|${target_rev}|rollback" >> "$HISTORY_FILE"
+    echo "${ver}|${ts}|${backend_img}|${frontend_img}|${target_rev}|rollback|${agent_img}" >> "$HISTORY_FILE"
     tail -50 "$HISTORY_FILE" > "${HISTORY_FILE}.tmp" && mv "${HISTORY_FILE}.tmp" "$HISTORY_FILE"
 }
 
@@ -210,7 +214,15 @@ rollback_to() {
     local line_num=$1
     local entry
     entry=$(sed -n "${line_num}p" "$HISTORY_FILE")
-    IFS='|' read -r ver ts backend_img frontend_img target_rev _ <<< "$entry"
+    IFS='|' read -r ver ts backend_img frontend_img target_rev _ agent_img <<< "$entry"
+    export IMAGE_VERSION="$ver"
+    # Pre-Pi releases do not use the service. Keep the current runtime image
+    # when their history has no agent image; never invent a nonexistent old tag.
+    local requires_agent="${agent_img:+yes}"
+    if [[ -z "$agent_img" ]]; then
+        agent_img=$(docker inspect --format '{{.Config.Image}}' nursing-vp-sim-agent-1 2>/dev/null || true)
+        [[ -n "$agent_img" ]] || msg_fatal "没有可用的患者 Agent 镜像记录，请先检查当前部署"
+    fi
 
     if [[ -z "$backend_img" ]]; then
         backend_img="ghcr.io/fire-disposal/nursing-vp-sim-backend:${ver}"
@@ -225,6 +237,7 @@ rollback_to() {
     echo "    时间:   ${ts}"
     echo "    后端:   ${backend_img}"
     echo "    前端:   ${frontend_img}"
+    echo "    Agent:  ${agent_img}"
     if [[ -n "$target_rev" ]]; then
         echo "    迁移:   ${target_rev}"
     else
@@ -248,7 +261,7 @@ rollback_to() {
 
     echo ""
     msg_ok "生成临时 compose override ..."
-    write_override "$backend_img" "$frontend_img"
+    write_override "$backend_img" "$frontend_img" "$agent_img"
 
     # 本地优先：有镜像直接用（不碰网络/凭据）；没有才从 ghcr 拉取
     if docker image inspect "$backend_img" >/dev/null 2>&1; then
@@ -262,6 +275,10 @@ rollback_to() {
     else
         msg_ok "拉取前端镜像 (ghcr)..."
         docker pull "$frontend_img" || msg_fatal "前端镜像不可用（ghcr 拉取失败且本地无缓存），需从 git tag 重建: ${frontend_img}"
+    fi
+
+    if ! docker image inspect "$agent_img" >/dev/null 2>&1; then
+        docker pull "$agent_img" || msg_fatal "患者 Agent 镜像不可用: ${agent_img}"
     fi
 
     if [[ -n "$target_rev" ]]; then
@@ -281,7 +298,12 @@ rollback_to() {
     for i in $(seq 1 30); do
         S=$(docker inspect --format '{{.State.Health.Status}}' "$BACKEND_CONTAINER" 2>/dev/null || echo "")
         case "$S" in
-            healthy) echo "  ✓ healthy ($((i * 2))s)"; OK=true; break ;;
+            healthy)
+                if [[ "$requires_agent" == yes ]] && [[ "$(docker inspect --format '{{.State.Health.Status}}' nursing-vp-sim-agent-1 2>/dev/null || true)" != healthy ]]; then
+                    sleep 2
+                    continue
+                fi
+                echo "  ✓ healthy ($((i * 2))s)"; OK=true; break ;;
             unhealthy)
                 msg_fatal "容器不健康，请手动检查" ;;
         esac
@@ -293,7 +315,9 @@ rollback_to() {
 
     verify_api_version "$ver"
     verify_migration_revision "$target_rev"
-    append_rollback_history "$ver" "$backend_img" "$frontend_img" "$target_rev"
+    local history_agent=""
+    [[ "$requires_agent" == yes ]] && history_agent="$agent_img"
+    append_rollback_history "$ver" "$backend_img" "$frontend_img" "$target_rev" "$history_agent"
 
     echo ""
     msg_ok "回滚完成，${ENV_NAME} 已恢复至 ${ver}"

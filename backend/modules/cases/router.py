@@ -31,6 +31,7 @@ from schemas import (
     PaginatedResponse,
     WorkflowBrief,
 )
+from schemas.case_schema import CaseRoleplay
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +91,12 @@ def list_cases(
 
 
 # ── 教师病例管理 ──
+
+
+@router.get("/roleplay-defaults")
+def get_roleplay_defaults(current_user: _CaseManager) -> CaseRoleplay:
+    """给病例表单提供同一份可编辑默认预设。"""
+    return CaseRoleplay()
 
 
 @router.get("/manage/list", response_model=PaginatedResponse[CaseManageItem])

@@ -1,5 +1,4 @@
 import { casePublishGateErrorSchema } from "@/schemas/case";
-import type { AxiosRequestConfig } from "axios";
 import type { ApiPath } from "./api-path";
 import type { components } from "./api-types.gen";
 import { api } from "./client";
@@ -13,6 +12,9 @@ export const getCases = (params: Record<string, unknown> = {}) =>
 		"/cases" satisfies ApiPath as string,
 		{ params },
 	);
+
+export const getCaseRoleplayDefaults = () =>
+	api.get<Schemas["CaseRoleplay"]>("/cases/roleplay-defaults" satisfies ApiPath as string);
 
 export const getCaseDetail = (id: number | string) =>
 	api.get<Schemas["CaseDetail"]>(CASE_DETAIL.replace("{case_id}", String(id)));
@@ -64,37 +66,12 @@ export const deleteCase = (id: number | string) =>
 		CASE_DETAIL.replace("{case_id}", String(id)),
 	);
 
-export const generateCase = (
-	data: Schemas["CaseGenerateRequest"],
-	/** 允许透传 AbortSignal 等 axios 配置：生成耗时长，UI 需要能取消（见审计 §7 A3）。 */
-	config?: AxiosRequestConfig,
-) =>
-	api.post<Schemas["CaseGenerateResponse"]>(
-		"/cases/generate" satisfies ApiPath as string,
-		data,
-		config,
-	);
-
-export const suggestCase = (
-	data: Schemas["CaseSuggestionRequest"],
-	config?: AxiosRequestConfig,
-) =>
-	api.post<Schemas["CaseSuggestionResponse"]>(
-		"/cases/suggest" satisfies ApiPath as string,
-		data,
-		config,
-	);
-
 export const toggleCaseOpen = (id: number | string, open: boolean) =>
 	api.put<Schemas["CaseManageItem"]>(
 		`/cases/${id}/open?open=${open}`,
 	);
 
 // ── 生命周期：发布门禁 / 版本 ────────────────────────────────
-
-/** 发布门禁预览：字段级 error/warning（与 CI 病例审计同一份规则）。 */
-export const getCaseValidation = (id: number | string) =>
-	api.get<Schemas["CaseValidationReport"]>(`/cases/${id}/validation`);
 
 /** 发布：门禁通过才落版本；有 error 时 422。 */
 export const publishCase = (id: number | string) =>
@@ -103,10 +80,6 @@ export const publishCase = (id: number | string) =>
 /** 归档：只阻止新使用，历史版本与既有训练保留。 */
 export const archiveCase = (id: number | string) =>
 	api.post<Schemas["CaseManageItem"]>(`/cases/${id}/archive`);
-
-/** 版本历史（新→旧）：已发布版本不可改，编辑产生新版本。 */
-export const getCaseRevisions = (id: number | string) =>
-	api.get<Schemas["CaseRevisionItem"][]>(`/cases/${id}/revisions`);
 
 /**
  * 从发布/编辑失败（422）的异常里取出字段级门禁报告。

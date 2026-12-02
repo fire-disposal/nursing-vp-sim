@@ -60,10 +60,7 @@ PERSONAS: dict[str, PersonaDef] = {
         key="student",
         label="学生视角",
         scope="self",
-        permissions=(
-            "training_access",
-            "qa_access",
-        ),
+        permissions=("training_access",),
     ),
     "teacher": PersonaDef(
         key="teacher",

@@ -1,5 +1,6 @@
 node_modules
 frontend/node_modules
+agent-runtime/node_modules
 .pnpm-store
 frontend/dist
 __pycache__
@@ -17,3 +18,4 @@ logs/
 backups/
 留言板/
 docs/
+backend/data/textbooks/

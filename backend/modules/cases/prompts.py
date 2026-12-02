@@ -27,7 +27,7 @@ _GENERATION_TAIL = """
 1. **真实可信**：症状描述、时间线、流行病学特征需符合临床实际
 2. **语言口语化**：opening_line、communication_style、example_dialogues 要有真实患者的口吻
 3. **患者信息多样化**：姓名随机生成，年龄与疾病流行病学特征匹配
-4. **人格模型**：personality 四维度需根据病例背景设定
+4. **人物背景**：personality 根据病例背景描述患者的说话习惯与顾虑，不作为数值情绪引擎
 5. **评分标准**：评分标准由中央 rubric 管理，病例中不包含 scoring_criteria 字段
 
 {#field_instruction#}"""
@@ -69,7 +69,7 @@ CASE_GENERATION_CORE = (
 ```
 
 ## 字段说明
-- **personality**：四维度控制患者 AI 的角色扮演行为。health_literacy（low/normal/high）、verbosity（terse/normal/verbose）、anxiety_trait（calm/normal/anxious）、patience（low/normal/high）"""
+- **personality**：保留患者背景信息，具体表达方式由可编辑 roleplay 预设控制。health_literacy（low/normal/high）、verbosity（terse/normal/verbose）、anxiety_trait（calm/normal/anxious）、patience（low/normal/high）"""
     + _GENERATION_TAIL
 )
 
@@ -115,9 +115,9 @@ CASE_GENERATION_DERIVATIVE = (
 
 ## 字段说明
 - **hidden_info**：3-6 条，患者不便主动告知但影响诊疗的深层背景线索，每条一句话
-- **required_inquiries**：4-6 条，每条 5-15 字，覆盖该病例的核心病史采集点。hidden_info 与之对应——学生问到了问诊项才能发现隐藏信息
-- **deep_background**：3-6 条，每条一句话。LLM 内部上下文，患者不会主动透露
-- **activities.physical_exam.config**：护理查体时的预期发现（**唯一合法落点**，不得输出顶层 exam_anchors 等旧字段）。只需配置与病情匹配的**关键异常体征**（如发热病例给 "temperature": "38.5-39.2"）；其他体征留空，系统会自动按年龄默认值补全并做生理联动（发热→心率代偿↑等）。支持范围格式 "36.8-37.2"
+- **required_inquiries**：4-6 条，每条 5-15 字，覆盖该病例的核心病史采集点。作为教师回顾参考，不作为患者信息解锁规则
+- **deep_background**：3-6 条，每条一句话。患者本人知道的亲历信息，不要混入给教师的诊断解释；随话题自然披露
+- **activities.physical_exam.config**：病例实际提供的检查结果（**唯一合法落点**，不得输出顶层 exam_anchors 等旧字段）。只声明本次可获得的检查；没有结果的项目不可执行，不补正常值或推演生理联动。范围字符串（如 "36.8-37.2"）原样展示，skin 中的所有部位结果都会保留。
 - **example_dialogues**：2-3 组护患典型问答，口语化，体现个性
 
 ## 交叉一致性要求
@@ -134,7 +134,7 @@ _FIELD_TYPE_HINTS: dict[str, str] = {
     "hidden_info": "输出为字符串数组，3-6 条，每条一句话",
     "required_inquiries": "输出为字符串数组，4-6 条，每条 5-15 字",
     "deep_background": "输出为对象（键=主题，值=一句话描述），3-6 条",
-    "activities.physical_exam.config": "输出为对象，含 vital_signs（temperature/heart_rate/blood_pressure/respiratory_rate/spo2）与 skin；只需给关键异常体征（不得输出顶层 exam_anchors 旧字段）",
+    "activities.physical_exam.config": "输出为对象，可含 vital_signs（temperature/heart_rate/blood_pressure/respiratory_rate/spo2）、skin 与 pain_score；只给本次明确可获得的结果，空值没有检查入口，范围原样展示（不得输出顶层 exam_anchors 旧字段）",
     "example_dialogues": "输出为数组，每项含 question/answer 两个字段，2-3 组",
     "personality": "输出为对象：health_literacy（low/normal/high）、verbosity（terse/normal/verbose）、anxiety_trait（calm/normal/anxious）、patience（low/normal/high）",
     "patient_info": "输出为对象：name（中文名）、age、gender（男/女）",

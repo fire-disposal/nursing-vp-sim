@@ -50,7 +50,7 @@ body {
 
 /* ── 壳内容容器（AppShell.Main 内）──
    内边距的唯一来源，并把它暴露成 --shell-content-pad：
-   需要"刚好铺满内容区"的页面（如 QA 工作台）靠它算高度，
+   需要"刚好铺满内容区"的页面靠它算高度，
    不要再写 `calc(100dvh - 6.5rem)` 这类魔法值（壳尺寸一变就错位）。 */
 .shell-content {
 	--shell-content-pad: var(--mantine-spacing-sm);
@@ -189,23 +189,6 @@ h1, h2, h3 {
 	to { transform: rotate(360deg); }
 }
 
-/* 打字指示点（QA 页 AI 思考态） */
-.typing-dots {
-	display: flex;
-	gap: 4px;
-	padding: 4px 0;
-}
-.typing-dots span {
-	width: 8px;
-	height: 8px;
-	border-radius: 999px;
-	background: var(--mantine-color-dimmed);
-	opacity: 0.4;
-	animation: typing-bounce 1.4s infinite ease-in-out;
-}
-.typing-dots span:nth-child(1) { animation-delay: -0.32s; }
-.typing-dots span:nth-child(2) { animation-delay: -0.16s; }
-
 /* 流式气泡闪烁光标 */
 .stream-cursor {
 	display: inline-block;
@@ -221,10 +204,6 @@ h1, h2, h3 {
 @keyframes stream-cursor-blink {
 	0%, 100% { opacity: 1; }
 	50% { opacity: 0; }
-}
-@keyframes typing-bounce {
-	0%, 80%, 100% { transform: scale(0.3); opacity: 0.3; }
-	40% { transform: scale(1); opacity: 1; }
 }
 
 /* 无障碍：尊重系统减弱动态偏好（此块需要 !important 覆盖组件动画） */

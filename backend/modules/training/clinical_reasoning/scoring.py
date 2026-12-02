@@ -6,9 +6,9 @@
 | rule | 判定 |
 |---|---|
 | ``finding_observed`` | 锚点引用的 findings **全部**已观察 → 2；部分 → 1；无 → 0 |
-| ``objective_met`` | 引用的目标里 ``must_notice`` 由证据达成、``must_act`` 由动作达成、``must_communicate`` 由沟通达成；全部 → 2，部分 → 1 |
+| ``objective_met`` | 引用的目标里 ``must_notice`` 由证据达成、``must_act`` 由动作达成；涉及沟通的锚点不可自动评 |
 | ``action_taken`` | 引用的 ``must_act`` 目标全部完成 → 2，部分 → 1 |
-| ``communicated`` | 引用的 ``must_communicate`` 目标全部完成 → 2，部分 → 1 |
+| ``communicated`` | 当前患者回合不评价沟通；保留条目并标记为系统未判定，不计入自动评分分母 |
 
 落库形状与 LLM 评分**同一套契约**（``Score.detail_scores`` 是展示投影、
 ``raw_detail_scores`` 是原始刻度、``raw_total``/``score_meta`` 是溯源），因此
@@ -29,15 +29,11 @@ from typing import TYPE_CHECKING, Any
 from core.statuses import ScoringStatus, normalize_training_mode
 from models import Score, TrainingRecord
 from modules.training.scoring.grade_policy import GRADE_POLICY_ID, GRADE_POLICY_VERSION
-from modules.training.scoring.mapping import (
-    LEGACY_VERSION,
-    MAPPING_VERSION,
-    apply_score_mapping,
-    display_factor,
-)
+from modules.training.scoring.mapping import MAPPING_VERSION, apply_score_mapping, display_factor
 from modules.training.scoring.validation import (
     STATUS_NOT_APPLICABLE,
     STATUS_SCORED,
+    STATUS_UNSCORED_BY_MODEL,
 )
 
 from .rubric import build_clinical_rubric, rubric_item_status
@@ -54,7 +50,9 @@ log = logging.getLogger(__name__)
 
 #: 评分口径身份（写进 ``Score.rubric_version`` 与 ``score_meta``）
 SCORING_PROFILE = "clinical_reasoning.deterministic"
-SCORING_EVALUATOR_ID = "clinical_reasoning.deterministic@1"
+SCORING_EVALUATOR_ID = "clinical_reasoning.deterministic@2"
+NO_CLINICAL_RUBRIC_MESSAGE = "未配置评分标准，本次未评分"
+_COMMUNICATION_UNSCORED = "当前患者回合不判定沟通目标；请结合对话复核，此项不计入自动评分。"
 
 #: 三档判定（与 rubric ``anchors{"0"/"1"/"2"}`` 对应）
 LEVEL_FULL = 2
@@ -73,7 +71,6 @@ class _Facts:
         self.evidence = [dict(item) for item in stored["evidence"]]
         self.observed = {str(item.get("finding_id")) for item in self.evidence}
         self.completed = set(stored["completed_objectives"])
-        self.communicated = set(stored["communicated_objectives"])
         self.findings = findings_index(case_data)
         self.objectives = objectives_of(case_data)
         self.objective_groups: dict[str, str] = {}
@@ -113,8 +110,6 @@ class _Facts:
         group = self.objective_groups.get(oid)
         if group == "must_act":
             return oid in self.completed
-        if group == "must_communicate":
-            return oid in self.communicated
         # must_notice：目标引用的证据全部已观察即视为达成（目标本身没有独立动作）
         for item in self.objectives.get("must_notice", []):
             if str(item.get("id")) == oid:
@@ -141,6 +136,9 @@ def _judge_anchor(anchor: Mapping[str, Any], facts: _Facts) -> dict[str, Any]:
     rule = str(anchor.get("rule") or "")
     finding_ids = [str(fid) for fid in anchor.get("findings") or [] if isinstance(fid, str)]
     objective_ids = [str(oid) for oid in anchor.get("objectives") or [] if isinstance(oid, str)]
+
+    if rule == "communicated" or any(facts.objective_groups.get(oid) == "must_communicate" for oid in objective_ids):
+        return {"score": None, "reason": _COMMUNICATION_UNSCORED, "evidence": "", "evidence_refs": []}
 
     if rule == "finding_observed":
         refs = [fid for fid in finding_ids if fid]
@@ -241,14 +239,14 @@ def _build_detail_scores(rubric: Mapping[str, Any], facts: _Facts) -> dict[str, 
                 continue
             judged = _judge_anchor(item, facts)
             item_max = float(item.get("max") or 0)
-            raw = float(judged["score"]) / LEVEL_FULL * item_max
+            raw = float(judged["score"]) / LEVEL_FULL * item_max if judged["score"] is not None else None
             bucket["items"].append(
                 {
                     "id": item_id,
                     "name": str(item.get("name") or item_id),
-                    "score": round(raw, 4),
+                    "score": round(raw, 4) if raw is not None else None,
                     "max": item_max,
-                    "status": STATUS_SCORED,
+                    "status": STATUS_SCORED if raw is not None else STATUS_UNSCORED_BY_MODEL,
                     "reason": judged["reason"],
                     "evidence": judged["evidence"],
                     "evidence_refs": judged["evidence_refs"],
@@ -257,11 +255,12 @@ def _build_detail_scores(rubric: Mapping[str, Any], facts: _Facts) -> dict[str, 
                     "anchors": item.get("anchors") or {},
                 }
             )
-            bucket["score"] += raw
-            bucket["max"] += item_max
+            if raw is not None:
+                bucket["score"] += raw
+                bucket["max"] += item_max
 
     for bucket in by_dim.values():
-        bucket["score"] = round(float(bucket["score"]), 4)
+        bucket["score"] = round(float(bucket["score"]), 4) if bucket["max"] > 0 else None
         bucket["max"] = round(float(bucket["max"]), 4)
     return by_dim
 
@@ -293,10 +292,14 @@ def _feedback(raw_detail: dict[str, Any]) -> tuple[list[str], list[str], list[st
     strengths: list[str] = []
     weaknesses: list[str] = []
     missed: list[str] = []
+    unscored = False
     for dim in raw_detail.values():
         for item in dim.get("items", []) or []:
             name = str(item.get("name") or "")
             reason = str(item.get("reason") or "")
+            if item.get("score") is None:
+                unscored = True
+                continue
             score = float(item.get("score") or 0)
             cap = float(item.get("max") or 0) or 1.0
             if score >= cap:
@@ -305,11 +308,14 @@ def _feedback(raw_detail: dict[str, Any]) -> tuple[list[str], list[str], list[st
                 weaknesses.append(f"{name}：{reason}")
             else:
                 missed.append(f"{name}：{reason}")
-    suggestions = (
-        "按线索—证据—行动—沟通的顺序回顾：先确认关键证据都已获取，再核对处置动作与沟通是否完成。"
-        if (weaknesses or missed)
-        else "本次关键证据、处置动作与沟通均已覆盖，可尝试在更短时间内完成同样的判断。"
-    )
+    if weaknesses or missed:
+        suggestions = "回顾已获取的证据与已记录的动作，对照本次评分条目检查遗漏。"
+    elif strengths:
+        suggestions = "本次可自动判定的评分条目均已覆盖，可结合对话回顾判断过程。"
+    else:
+        suggestions = "本次没有可自动判定的评分条目，请结合对话与操作记录回顾。"
+    if unscored:
+        suggestions += _COMMUNICATION_UNSCORED
     return strengths, weaknesses, missed, suggestions
 
 
@@ -321,24 +327,41 @@ def _case_data_for(record: TrainingRecord) -> dict[str, Any]:
     return dict(snapshot) if isinstance(snapshot, Mapping) else {}
 
 
+def _rubric_for(record: TrainingRecord) -> dict[str, Any]:
+    frozen_rubric = getattr(record, "rubric_snapshot", None)
+    return (
+        dict(frozen_rubric)
+        if isinstance(frozen_rubric, Mapping) and frozen_rubric.get("dimensions") is not None
+        else build_clinical_rubric(_case_data_for(record))
+    )
+
+
+def clinical_scoring_available(record: TrainingRecord) -> bool:
+    """临床记录是否配置评分锚点；冻结的空 rubric 也不能被当前病例覆盖。"""
+    return float(_rubric_for(record).get("raw_max") or 0) > 0
+
+
 def score_for_record(record: TrainingRecord) -> dict[str, Any]:
     """纯函数：记录 → 评分结果 dict（不写库，便于测试与复盘重算）。"""
     case_data = _case_data_for(record)
-    frozen_rubric = getattr(record, "rubric_snapshot", None)
-    rubric = (
-        dict(frozen_rubric)
-        if isinstance(frozen_rubric, Mapping) and frozen_rubric.get("dimensions") is not None
-        else build_clinical_rubric(case_data)
-    )
+    rubric = _rubric_for(record)
     runtime_state = getattr(record, "runtime_state", None) or {}
     facts = _Facts(case_data, runtime_state)
     raw_detail = _build_detail_scores(rubric, facts)
-    raw_max = float(rubric.get("raw_max") or 0)
+    raw_max = sum(float(dim.get("max") or 0) for dim in raw_detail.values())
 
-    raw_total = round(sum(float(dim.get("score") or 0) for dim in raw_detail.values()), 4)
-    display_total = apply_score_mapping(raw_total, raw_max) if raw_max > 0 else 0
+    raw_total = round(sum(float(dim.get("score") or 0) for dim in raw_detail.values()), 4) if raw_max > 0 else None
+    display_total = apply_score_mapping(raw_total, raw_max) if raw_total is not None else None
     detail_scores = _display_view(raw_detail, raw_max) if raw_max > 0 else {}
     strengths, weaknesses, missed, suggestions = _feedback(raw_detail)
+    unscored_reason = None
+    if raw_max <= 0:
+        unscored_reason = (
+            NO_CLINICAL_RUBRIC_MESSAGE
+            if not clinical_scoring_available(record)
+            else "本次评分标准均无法由当前系统判定，请结合对话与操作记录复核；本次未评分"
+        )
+        suggestions = unscored_reason
     return {
         "rubric": rubric,
         "raw_detail_scores": raw_detail,
@@ -346,6 +369,7 @@ def score_for_record(record: TrainingRecord) -> dict[str, Any]:
         "raw_total": raw_total,
         "applicable_raw_max": raw_max,
         "total_score": display_total,
+        "unscored_reason": unscored_reason,
         "strengths": strengths,
         "weaknesses": weaknesses,
         "missed_content": missed,
@@ -354,9 +378,7 @@ def score_for_record(record: TrainingRecord) -> dict[str, Any]:
 
 
 def _score_meta(record: TrainingRecord, result: Mapping[str, Any]) -> dict[str, Any]:
-    from modules.training.prompt_identity import compute_prompt_id
-
-    from .prompts import JSON_CONTRACT, SYSTEM
+    from modules.training.prompt_identity import prompt_id_from_snapshot
 
     practice = getattr(record, "practice_snapshot", None) or {}
     return {
@@ -365,7 +387,9 @@ def _score_meta(record: TrainingRecord, result: Mapping[str, Any]) -> dict[str, 
         "rubric_content_id": _rubric_content_id(result.get("rubric") or {}),
         "scoring_prompt_id": None,
         "feedback_prompt_id": None,
-        "turn_prompt_id": compute_prompt_id("clinical_reasoning.turn", SYSTEM, JSON_CONTRACT),
+        "turn_prompt_id": prompt_id_from_snapshot(
+            getattr(record, "prompt_snapshot", None), getattr(record, "workflow_id", None)
+        ),
         "evaluator": {"id": SCORING_EVALUATOR_ID, "deterministic": True},
         "grade_policy": {"id": GRADE_POLICY_ID, "version": GRADE_POLICY_VERSION},
         "assistance": {"mode": normalize_training_mode((practice.get("behavior") or {}).get("mode"))},
@@ -379,26 +403,31 @@ def _rubric_content_id(rubric: Mapping[str, Any]) -> str:
     return rubric_content_id(dict(rubric))
 
 
-def evaluate_clinical_reasoning(record: TrainingRecord, db: Session) -> Score:
+def evaluate_clinical_reasoning(record: TrainingRecord, db: Session) -> Score | None:
     """同步确定性评分并落库（``Score`` 一行；重复调用覆盖同一条）。
 
     与 LLM 评分共享 ``Score`` 契约：``detail_scores``（展示投影）、
     ``raw_detail_scores``（原始刻度 + reason/evidence/evidence_refs）、``raw_total``、
-    ``score_meta``（溯源）与 ``fallback``（无评分域时显式标记）。
+    ``score_meta``（溯源）。没有可评条目时不生成分数，保留对话和操作供回顾。
     """
     result = score_for_record(record)
     rubric = result["rubric"]
     raw_max = float(result["applicable_raw_max"] or 0)
-    fallback = None
     if raw_max <= 0:
-        # 没有锚点 = 没有可判分依据：明确降级，而不是让学生凭空得 0 分
-        fallback = {"kind": "no_clinical_anchors", "note": "病例未声明可判分的 rubric 锚点"}
-        log.warning("clinical_reasoning scoring has no anchors: record_id=%d", record.id)
+        record.scoring_status = None
+        record.scoring_error = result["unscored_reason"]
+        db.commit()
+        log.info("clinical_reasoning unscored: record_id=%d reason=%s", record.id, record.scoring_error)
+        return None
+
+    unscored_items = [
+        item["id"] for dim in result["raw_detail_scores"].values() for item in dim["items"] if item["score"] is None
+    ]
 
     existing = db.query(Score).filter(Score.record_id == record.id).first()
     score = existing or Score(record_id=record.id, total_score=0)
     score.total_score = result["total_score"]
-    score.detail_scores = result["detail_scores"] if raw_max > 0 else {}
+    score.detail_scores = result["detail_scores"]
     score.strengths = result["strengths"]
     score.weaknesses = result["weaknesses"]
     score.missed_content = result["missed_content"]
@@ -406,22 +435,22 @@ def evaluate_clinical_reasoning(record: TrainingRecord, db: Session) -> Score:
     score.rubric_version = f"{rubric.get('id')}@{rubric.get('version')}"
     score.model_name = SCORING_PROFILE
     score.prompt_schema_version = 2
-    score.raw_total = result["raw_total"] if raw_max > 0 else None
-    score.mapping_version = MAPPING_VERSION if raw_max > 0 else LEGACY_VERSION
-    score.fallback = fallback
+    score.raw_total = result["raw_total"]
+    score.mapping_version = MAPPING_VERSION
+    score.fallback = (
+        {"kind": "items_unscored", "items": unscored_items, "note": _COMMUNICATION_UNSCORED} if unscored_items else None
+    )
     score.dim_total = {
         name: {"score": dim.get("score"), "max": dim.get("max")} for name, dim in result["detail_scores"].items()
     }
-    score.raw_detail_scores = result["raw_detail_scores"] if raw_max > 0 else {}
+    score.raw_detail_scores = result["raw_detail_scores"]
     score.score_meta = _score_meta(record, result)
     if existing is None:
         db.add(score)
+    record.scoring_status = ScoringStatus.COMPLETED
+    record.scoring_error = None
     db.commit()
     db.refresh(score)
-
-    record.scoring_status = ScoringStatus.COMPLETED if raw_max > 0 else ScoringStatus.FAILED
-    record.scoring_error = None if fallback is None else fallback["note"]
-    db.commit()
     log.info(
         "clinical_reasoning score persisted: record_id=%d raw=%s/%s display=%d",
         record.id,

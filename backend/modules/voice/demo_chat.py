@@ -28,7 +28,7 @@ from core.database import SessionLocal
 from infra.llm.client import CallContext
 from infra.llm.profile import get_llm_config
 from models import VoiceDemoLog
-from modules.training.pipeline.turn import ERROR_LLM_EMPTY_REPLY, ERROR_LLM_UNAVAILABLE
+from modules.training.turns import ERROR_LLM_EMPTY_REPLY, ERROR_LLM_UNAVAILABLE
 from modules.voice.demo_prompt import DemoCharacter, build_messages
 
 log = logging.getLogger(__name__)

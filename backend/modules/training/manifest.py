@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.statuses import TrainingStatus
-from modules.training.activities import artifact_definition, resolve_activities
+from modules.training.activities import resolve_activities
 from modules.training.profile import WorkflowDefinition
 
 SCHEMA = "workflow-manifest"
@@ -27,7 +27,6 @@ ARTIFACT_SUBMITTED = "submitted"
 
 #: 完成阻塞的机器可读码（前端只渲染 message 与 target，不自行判定）
 CODE_SESSION_NOT_ACTIVE = "SESSION_NOT_ACTIVE"
-CODE_ARTIFACT_NOT_SUBMITTED = "ARTIFACT_NOT_SUBMITTED"
 
 ACTION_COMPLETE_SESSION = "complete_session"
 
@@ -83,54 +82,21 @@ def build_session_manifest(
         overrides=overrides,
         session_active=session_active,
     )
-    # 产物只在病例真的启用了对应 Activity 时才存在（与 finalize 的完成判定同一口径）
-    configured_artifacts = {
-        str(item.definition.artifact_kind)
-        for item in resolve_activities(case_data, allowed=workflow.activities, overrides=overrides)
-        if item.availability.available and item.definition.artifact_kind
-    }
-    # 交卷门禁产物按**病例**解析（病例可声明本次不要求提交；缺省用 workflow 默认）
-    required_artifacts = workflow.required_artifacts_for(case_data)
-    resolved_artifacts = {
-        kind: ArtifactState(
-            kind=kind,
-            state=artifact.state,
-            required=kind in required_artifacts,
-            submitted_at=artifact.submitted_at,
-            updated_at=artifact.updated_at,
-        )
-        for kind, artifact in (artifacts or {}).items()
-        if kind in configured_artifacts
-    }
-    for kind in configured_artifacts:
-        resolved_artifacts.setdefault(kind, ArtifactState(kind=kind, required=kind in required_artifacts))
-
+    # 旧护理记录继续只读回放，不再是训练操作或交卷条件。
+    resolved_artifacts = dict(artifacts or {})
     conditions: list[dict[str, Any]] = []
-    blockers: list[dict[str, Any]] = []
-    if not session_active:
-        blockers.append(
+    blockers = (
+        []
+        if session_active
+        else [
             {
                 "code": CODE_SESSION_NOT_ACTIVE,
                 "message": "训练已结束，无法再次提交完成",
                 "target": None,
             }
-        )
-    for kind in (k for k in required_artifacts if k in configured_artifacts):
-        artifact = resolved_artifacts.get(kind) or ArtifactState(kind=kind, required=True)
-        definition = artifact_definition(kind)
-        label = definition.label if definition else kind
-        satisfied = artifact.submitted
-        conditions.append({"id": f"{kind}_submitted", "label": f"提交{label}", "satisfied": satisfied})
-        if session_active and not satisfied:
-            blockers.append(
-                {
-                    "code": CODE_ARTIFACT_NOT_SUBMITTED,
-                    "message": f"请先提交{label}，再结束训练",
-                    "target": {"type": "artifact", "id": kind},
-                }
-            )
-
-    eligible = session_active and all(condition["satisfied"] for condition in conditions)
+        ]
+    )
+    eligible = session_active
 
     return {
         "schema": SCHEMA,
@@ -154,7 +120,7 @@ def build_session_manifest(
                     "order": resolved.definition.ui_order,
                 },
                 "evidence_kind": resolved.definition.evidence_kind,
-                "artifact_kind": resolved.definition.artifact_kind,
+                "artifact_kind": None,
             }
             for resolved in resolved_activities
         ],

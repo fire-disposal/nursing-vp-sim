@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Box, Flex, Stack, Text } from "@mantine/core";
+import { Center, Loader, Stack, Text } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { queryKeys } from "@/api/query-keys";
@@ -9,7 +9,6 @@ import { useQuestionnaire } from "@/hooks/useQuestionnaire";
 import { getRecordDetail, pauseTraining, pauseTrainingOnHide, resumeTraining } from "@/api/training";
 import { TRAINING_SCENES } from "@/components/training/scenes/scene-registry";
 import { TrainingDataProvider } from "@/engine/TrainingDataContext";
-import { parseSessionManifest } from "@/engine/manifest";
 
 export default function TrainingEntry() {
 	const { recordId } = useParams<{ recordId: string }>();
@@ -25,7 +24,6 @@ export default function TrainingEntry() {
 		retry: 3,
 		staleTime: 5 * 60_000,
 		// 训练进行中每 15s 轻量轮询：感知服务端状态变更（他端结束、remaining 校准）。
-		// 安全前提：trainingStore.init 幂等守卫保证轮询 refetch 不会冲掉会话内消息。
 		refetchInterval: (query) =>
 			query.state.data?.status === "in_progress" ? 15_000 : false,
 	});
@@ -142,20 +140,15 @@ export default function TrainingEntry() {
 	}
 	if (!qHasChecked) return <TrainingSkeleton />;
 
-	// 工作区由服务端 manifest 的 workflow 决定
-	const manifest = parseSessionManifest(record.manifest);
-	// 首帧可能来自 startTraining 的轻量 session 缓存（不含 manifest）：继续等完整详情
-	if (!manifest) return <TrainingSkeleton />;
-
-	const SceneComponent = TRAINING_SCENES[manifest.workflow.id];
+	const workflow = record.manifest?.workflow;
+	const workflowId = workflow && typeof workflow === "object" && "id" in workflow && typeof workflow.id === "string" ? workflow.id : null;
+	if (!workflowId) {
+		if (isFetching || !sessionReady) return <TrainingSkeleton />;
+		return <TrainingUnavailable {...trainingUnavailableCopy.stateUnreadable("服务器没有返回本次训练的类型，请重试。")} onRetry={() => refetch()} />;
+	}
+	const SceneComponent = TRAINING_SCENES[workflowId];
 	if (!SceneComponent) {
-		return (
-			<TrainingUnavailable
-				{...trainingUnavailableCopy.workspaceMissing(manifest.workflow.label || manifest.workflow.id)}
-				onRetry={() => refetch()}
-				retrying={isFetching}
-			/>
-		);
+		return <TrainingUnavailable {...trainingUnavailableCopy.workspaceMissing(workflowId)} onRetry={() => refetch()} retrying={isFetching} />;
 	}
 
 	const requiredQuestionnaireOpen = qShouldShow && checkResponse?.is_required === true;
@@ -183,41 +176,9 @@ export default function TrainingEntry() {
 }
 
 function TrainingSkeleton() {
-	const block = { background: "var(--mantine-color-default-hover)", borderRadius: 10 } as const;
 	return (
-		<Box className="training-immersive stu-surface" aria-busy="true" aria-label="正在载入训练" style={{ display: "flex", flexDirection: "column" }}>
-			<Box h={56} px="md" style={{ borderBottom: "1px solid var(--stu-line)", flexShrink: 0 }}>
-				<Box h={14} w={220} mt={21} style={{ ...block, borderRadius: 7 }} />
-			</Box>
-			<Flex flex={1} mih={0}>
-				<Box w={280} p="sm" style={{ borderRight: "1px solid var(--stu-line)", flexShrink: 0 }}>
-					<Box h={330} style={block} />
-					<Box h={18} w={84} mt="md" style={block} />
-					<Box h={13} w={132} mt={10} style={block} />
-					<Box h={13} w={210} mt={14} style={block} />
-					<Box h={13} w={186} mt={8} style={block} />
-				</Box>
-				<Flex direction="column" flex={1} miw={0}>
-					<Stack gap="md" p="md" style={{ flex: 1 }}>
-						<Box h={14} w="72%" mt={28} style={block} />
-						<Box h={54} w="68%" mt={18} style={block} />
-						<Box h={14} w="48%" mt={40} style={{ ...block, alignSelf: "flex-end" }} />
-						<Box h={54} w="58%" mt={12} style={{ ...block, alignSelf: "flex-end" }} />
-					</Stack>
-					<Box h={112} p="md" style={{ borderTop: "1px solid var(--stu-line)", flexShrink: 0 }}>
-						<Box h={54} w="78%" mx="auto" style={block} />
-					</Box>
-				</Flex>
-				<Box w={400} p="md" style={{ borderLeft: "1px solid var(--stu-line)", flexShrink: 0 }}>
-					<Box h={20} w={92} style={block} />
-					<Box h={8} mt="md" style={block} />
-					<Stack gap={14} mt="xl">
-						{Array.from({ length: 9 }).map((_, index) => (
-							<Box key={index} h={13} w={index % 3 === 0 ? "82%" : "70%"} style={block} />
-						))}
-					</Stack>
-				</Box>
-			</Flex>
-		</Box>
+		<Center className="training-immersive-min" aria-busy="true" aria-label="正在载入训练">
+			<Stack align="center" gap="sm"><Loader size="sm" /><Text size="sm" c="dimmed">正在载入会话…</Text></Stack>
+		</Center>
 	);
 }

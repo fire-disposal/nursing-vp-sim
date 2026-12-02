@@ -1,160 +1,51 @@
-# 03 — 数据库设计
+# 数据库与迁移
 
-> 适用版本: current | 最后更新: 2026-08-01
+生产使用 PostgreSQL 15；结构由 SQLAlchemy 模型与 Alembic 迁移共同管理。
+开发和测试使用独立数据库。连接通过 `DATABASE_URL` 设置。
 
-数据库：PostgreSQL 15，通过 SQLAlchemy 2.0 ORM + Alembic 管理迁移。
+## 迁移
 
----
-
-## 数据库配置
-
-| 配置项 | 值 | 说明 |
-|--------|-----|------|
-| 数据库 | PostgreSQL 15 | Docker Compose 部署 |
-| ORM | SQLAlchemy 2.0 | 声明式映射 (Mapped[T])，UtcDateTime 时区保护 |
-| 迁移 | Alembic | `--autogenerate` 自动生成 DDL |
-| 开发连接 | `postgresql://postgres:<your-password>@localhost:5432/vptest` | 可通过 DATABASE_URL 覆盖 |
-| Production 连接 | `postgresql://nursing:${PASSWORD}@db:5432/nursing_vp` | docker-compose.prod.yml（单实例唯一环境） |
-| pool_pre_ping | True | 连接前检测有效性 |
-| pool_recycle | 3600s | 每小时回收连接 |
-
----
-
-## ER 关系
-
-> 下面第一块是**历史快照**（含已删除的 `Practice`/`Note`/`Grade`/`UserClass` 形态），仅供回溯；
-> 当前模型以第二块为准。
-
-```
-Role (1) ──→ (N) RolePermission
-Role (1) ──→ (N) User
-
-Grade (1) ──→ (N) Class ──→ (N) UserClass ←── (N) User
-
-Case (1) ──→ (N) Practice ──→ (N) Assignment ──→ (N) TrainingRecord
-Practice (1) ──→ (N) TrainingRecord
-
-TrainingRecord (1) ──→ (N) Message
-TrainingRecord (1) ──→ (1) Score ──→ (N) ScoreReview
-TrainingRecord (1) ──→ (N) Note
-TrainingRecord (1) ──→ (1) NursingRecord
-TrainingRecord (1) ──→ (N) LLMCallLog
-
-User (1) ──→ (N) LLMCallLog
-User (1) ──→ (N) QASession ──→ (N) QARecord
-
-ApiSecret (1) ──→ (N) LLMConfig
-LLMConfig (1) ──→ (N) LLMCallLog
-
-QuestionnaireTemplate (1) ──→ (N) QuestionnaireQuestion
-QuestionnaireTemplate (1) ──→ (N) QuestionnaireResponse ──→ (N) QuestionnaireAnswer
-QuestionnaireQuestion (1) ──→ (N) QuestionnaireAnswer
-
-Case (N) ──→ (N) QuestionnaireTemplate  (via CaseQuestionnaire)
-
-[# DEPRECATED] ApiProvider (独立，将被删除)
+```bash
+pnpm db:migration "描述结构变更"
+pnpm db:migrate
+pnpm db:check
 ```
 
----
+结构迁移放 `backend/migrations/versions/ddl/`，禁止在其中使用 `op.execute()` 做数据操作。
+数据迁移放 `data/`，写明 `# Manual override reason: data_only`。
+已应用的历史迁移保留，新变更追加到单一 head。
 
+启动只校验迁移版本；部署步骤显式执行升级。开发清空数据库后也必须重新执行迁移，
+不能仅重启服务期待它补齐表结构。
 
-## ER 关系
+测试在可丢弃的独立库进行；pytest 会先重建模型表。迁移往返使用另一个空库，
+确认 `base → head → base → head`，以及本次迁移具体涉及的表、列和索引。
 
-```
-Role (1) ──→ (N) RolePermission
-Role (1) ──→ (N) User
+## 本轮训练收缩迁移
 
-Class (1) ──→ (N) ClassMembership ←── (N) User     # 表名 user_class；member_role = student | teacher，UNIQUE(user_id, class_id)
+`r20261202qa01` 删除独立问答的 `qa_records` 与 `qa_sessions` 两张表。
+`r20261202pi01` 为模型凭证新增 provider，既有凭证默认 DeepSeek。
+`r20261202pi02` 在降级删除 provider 前停用非 DeepSeek 凭证，避免旧路由把密钥发往错误供应商；
+再次升级后需要重新选择正确 provider，再手动启用，密钥本身不删除。
+`r20261202db01` 清理五张已无运行消费者的 `st_*` 遗留表与 `scores.score_scale`，
+并对齐既有模型声明的 assignment 外键与 LLM 日志索引。
 
-Case (1) ──→ (N) CaseRevision                       # 已发布内容不可变
-CaseRevision (1) ──→ (N) Assignment ──→ (N) TrainingRecord
-CaseRevision (1) ──→ (N) TrainingRecord             # 训练钉住当时版本
-Assignment (1) ──→ (N) AssignmentRecipient ←── (N) User   # 发布时固化的受众快照
+删除功能的 downgrade 只能恢复结构，不能恢复已删除的问答、旧场景数据或 `score_scale` 的值。
+旧问诊记录、研究问卷与当前评分字段不回写；历史情绪时间列按实际可空结构读取。
+代码分支中的迁移不等于已经在生产执行。
 
-TrainingRecord (1) ──→ (N) Message
-TrainingRecord (1) ──→ (N) TrainingAction          # 审计链（工具调用/评分/状态事件）
-TrainingRecord (1) ──→ (1) Score ──→ (N) ScoreReview
-TrainingRecord (1) ──→ (1) NursingRecord
-TrainingRecord (1) ──→ (1) TrainingSessionState
-TrainingRecord (1) ──→ (1) TrainingSessionEmotionState ──→ (N) TrainingSessionEmotionEvent
-TrainingRecord (1) ──→ (N) TrainingToolRequest
-TrainingRecord (1) ──→ (N) LLMCallLog
+`persona_platform_merge_log` 是历史权限迁移降级所需的证据表，继续保留；
+Alembic 的 ORM 差异比较仅明确排除这一张迁移私有表，其他未建模对象仍会报告漂移。
 
-User (1) ──→ (N) LLMCallLog
-User (1) ──→ (N) QASession ──→ (N) QARecord
-User (1) ──→ (N) Notification
+## 已有写入约束的原因
 
-ApiSecret (1) ──→ (N) LLMConfig
-LLMConfig (1) ──→ (N) LLMCallLog
+`training_records.runtime_state` 是没有嵌套变更追踪的 JSONB。对嵌套内容的修改需要深拷贝；
+跨耗时外部调用后写回还需重新读取并只修改当前操作拥有的键，避免覆盖并发查体或其他状态。
 
-QuestionnaireTemplate (1) ──→ (N) QuestionnaireQuestion
-QuestionnaireTemplate (1) ──→ (N) QuestionnaireResponse ──→ (N) QuestionnaireAnswer
-QuestionnaireQuestion (1) ──→ (N) QuestionnaireAnswer
-Case (N) ──→ (N) QuestionnaireTemplate  (via CaseQuestionnaire)
+训练记录使用病例 revision 快照，以便作者修改病例后仍能解释既有记录。
+训练后问卷按训练记录关联，训练前问卷按用户/模板/病例关联。
+历史迁移 `c9a7e2f4b6d8` 的 downgrade 会删除评分后作答，才能恢复旧唯一约束；
+完整迁移回滚始终只在可丢弃库验证。
 
-Feedback (1) ──→ (N) FeedbackImage
-VoiceConfig / VoiceCallLog / RateLimitEntry / SystemNotification：独立表
-```
-
-> ER 图中已删除的遗留概念：Practice、Note、ApiProvider、Rubric 表（评分标准迁移为 rubrics/ JSON 文件 + 加载器）。
-
----
-
-## 表结构（索引）
-
-列级定义以 `backend/models/` 与 `backend/migrations/` 为唯一来源，此处仅维护表清单，避免双源腐化。
-
-病例**元数据只在列**（`name`/`description`/`difficulty`/`time_limit_minutes`/`status`/`current_revision_id`）；
-`cases.case_data` 只存临床与模拟数据，不再重复保存元数据；训练时限的唯一口径见
-`backend/core/time_limits.py`（声明即生效，越界在校验层拒绝，不做静默改写）。
-
-作业（`assignments`）的版本与受众各只有一个 owner：`case_revision_id`（**NOT NULL**，发布时钉住，
-学员永远按该版本训练与复盘）与受众快照 `assignment_recipients`（旧 `student_ids` 列已随
-ddl `f5a6b7c8d9e0` 删除）。
-
-| 表名 | 来源模型 |
-|------|----------|
-| `assignment_recipients` | `models/assignment.py` · AssignmentRecipient（受众快照） |
-| `case_questionnaires` | `models/questionnaire.py` · CaseQuestionnaire |
-| `case_revisions` | `models/case.py` · CaseRevision（不可变内容版本） |
-| `classes` | `models/school.py` · Class（含 `cohort_label`） |
-| `feedback_images` | `models/feedback_image.py` · FeedbackImage |
-| `feedbacks` | `models/feedback.py` · Feedback |
-| `llm_call_logs` | `models/llm.py` · LLMCallLog |
-| `messages` | `models/training.py` · Message |
-| `notifications` | `models/notification.py` · Notification |
-| `nursing_records` | `models/training.py` · NursingRecord |
-| `qa_records` | `models/qa.py` · QARecord |
-| `qa_sessions` | `models/qa.py` · QASession |
-| `questionnaire_answers` | `models/questionnaire.py` · QuestionnaireAnswer |
-| `questionnaire_questions` | `models/questionnaire.py` · QuestionnaireQuestion |
-| `questionnaire_responses` | `models/questionnaire.py` · QuestionnaireResponse |
-| `rate_limit_entries` | `models/rate_limit.py` · RateLimitEntry |
-| `role_permissions` | `models/auth.py` · RolePermission |
-| `roles` | `models/auth.py` · Role |
-| `score_reviews` | `models/training.py` · ScoreReview |
-| `scores` | `models/training.py` · Score |
-| `training_actions` | `models/training.py` · TrainingAction |
-| `training_records` | `models/training.py` · TrainingRecord |
-| `training_session_emotion_event` | `models/training.py` · TrainingSessionEmotionEvent |
-| `training_session_emotion_state` | `models/training.py` · TrainingSessionEmotionState |
-| `training_session_state` | `models/training.py` · TrainingSessionState |
-| `training_tool_requests` | `models/training.py` · TrainingToolRequest |
-| `user_class` | `models/school.py` · ClassMembership（多班级成员 + `member_role`） |
-| `users` | `models/auth.py` · User |
-| `voice_call_logs` | `models/voice.py` · VoiceCallLog |
-| `voice_configs` | `models/voice.py` · VoiceConfig |
-
----
-
-- 迁移命令: `cd backend && alembic revision --autogenerate -m "描述变更"`
-- 迁移纪律：`ddl/` 禁 `op.execute()`；`data/` 需 `# Manual override reason: data_only`（见 AGENTS.md）
-- JSONB 写入纪律：`training_records.runtime_state` 没有变更追踪（裸 `JSONB`）。
-  改嵌套结构（`list.append` / `dict.update`）必须先深拷贝——浅拷贝仍共享嵌套对象，
-  就地修改会同时改掉 ORM 手里的旧值，flush 判定「未修改」而整条 UPDATE 被丢弃。
-  工具侧用 `modules/training/tools/base.py:copy_runtime_state`。
-- `questionnaire_responses` 唯一性按触发时点分域（迁移 `c9a7e2f4b6d8`）：训练前问卷
-  一个 `(user, template, case)` 一行（`record_id IS NULL` 的部分唯一索引），评分后问卷
-  按训练记录逐次一行（`record_id IS NOT NULL`）。`record_id` 外键为 `CASCADE`——删训练
-  记录即删其评分后作答。**该迁移的 downgrade 会先删掉评分后作答行**，否则旧的
-  `(user, template, case)` 唯一约束在回滚时创建失败，`deploy/rollback.sh` 会因此中止。
+列、外键、索引与完整实体关系以 `backend/models/` 和迁移为准，不再维护手写表清单和历史 ER 副本。
+备份与真实环境恢复见 [operations.md](operations.md) 与 [backup-restore.md](ops/backup-restore.md)。

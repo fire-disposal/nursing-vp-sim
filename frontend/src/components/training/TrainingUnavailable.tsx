@@ -33,7 +33,7 @@ export const trainingUnavailableCopy = {
 	},
 	stateUnreadable: (reason: string | null | undefined) => ({
 		title: "无法读取训练状态",
-		detail: reason || "服务器没有返回本次训练的场景与目标，请重试。",
+		detail: reason || "服务器没有返回本次训练的会话资料，请重试。",
 	}),
 };
 

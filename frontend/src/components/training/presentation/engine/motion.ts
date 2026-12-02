@@ -5,7 +5,7 @@
  * 分开的原因：这些曲线是唯一值得测的东西（形状、周期、边界），而 canvas 像素测不了。
  */
 
-import type { EmotionState } from "@/stores/trainingStore";
+import type { EmotionState } from "@/types/emotion";
 
 export interface MotionProfile {
 	/** 静息呼吸周期（秒）。 */

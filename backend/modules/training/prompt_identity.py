@@ -15,7 +15,6 @@ from __future__ import annotations
 import hashlib
 
 _ID_LEN = 12
-_POLICY_LEN = 8
 
 
 def _digest(*parts: str) -> str:
@@ -45,32 +44,3 @@ def prompt_id_from_snapshot(snapshot: dict | None, workflow_id: str | None) -> s
     if not system and not dynamic:
         return None
     return compute_prompt_id(workflow_id, system, dynamic)
-
-
-def compute_context_policy_version() -> str:
-    """上下文装配策略身份：``ctx@{hash8}``。
-
-    覆盖三类事实，改任一项即改身份：
-
-    1. ``ContextPolicy`` 的每个字段（历史预算、患者状态预算、保底轮、钉轮）；
-    2. ``COMPILER_SCHEMA`` —— 消息布局与选择**算法**的版本号：算法本身无法被哈希，
-       改装配行为必须显式 +1（见 ``context/compiler.py``），否则该改动在观测上隐形；
-    3. 结构性标记：槽位集合、示例段标记与预算、摘要段预算。
-
-    常量以模块属性读取，因此改策略即改身份（有测试钉住）。
-    """
-    from dataclasses import fields as dataclass_fields
-
-    from modules.training.context import budget as budget_module
-    from modules.training.context import compiler as compiler_module
-    from modules.training.context import examples as examples_module
-    from modules.training.context import history_compaction as summary_module
-    from modules.training.context.fragment import ContextSlot
-
-    policy = budget_module.DEFAULT_POLICY
-    parts = [f"{field.name}={getattr(policy, field.name)}" for field in dataclass_fields(policy)]
-    parts.append(f"compiler_schema={compiler_module.COMPILER_SCHEMA}")
-    parts.append("slots=" + ",".join(slot.value for slot in ContextSlot))
-    parts.append(f"examples_budget={examples_module.MAX_EXAMPLES_TOKENS}")
-    parts.append(f"summary_budget={summary_module.SUMMARY_BUDGET_TOKENS}")
-    return f"ctx@{_digest(*parts, examples_module.EXAMPLES_MARKER)[:_POLICY_LEN]}"
