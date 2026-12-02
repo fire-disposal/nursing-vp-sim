@@ -156,6 +156,7 @@ bash rollback.sh --env prod --list
 - 缺少 Alembic revision 的历史记录只能退化为 `downgrade -1`，无法精确校验，应用于旧历史记录应格外谨慎。
 - 使用临时 compose override 指定历史镜像，不改写主 compose 文件。
 - 第 7 字段记录 Agent 镜像；回滚到引入 Pi 之前的版本时保留当前 Agent 镜像，旧后端不调用它，不拼造不存在的历史 Agent tag。
+- 跨越 provider 列引入点的降级会停用非 DeepSeek 凭证，密钥保留；再次升级后先重新选择其 provider，再手动启用。
 - Docker health、`/api/health`、API 返回版本均通过后才写入版本历史。
 - 回滚成功会追加一条 `rollback` 记录，保证 `.version-history-*` 最后一行代表当前版本。
 

@@ -25,6 +25,8 @@ pnpm db:check
 
 `r20261202qa01` 删除独立问答的 `qa_records` 与 `qa_sessions` 两张表。
 `r20261202pi01` 为模型凭证新增 provider，既有凭证默认 DeepSeek。
+`r20261202pi02` 在降级删除 provider 前停用非 DeepSeek 凭证，避免旧路由把密钥发往错误供应商；
+再次升级后需要重新选择正确 provider，再手动启用，密钥本身不删除。
 `r20261202db01` 清理五张已无运行消费者的 `st_*` 遗留表与 `scores.score_scale`，
 并对齐既有模型声明的 assignment 外键与 LLM 日志索引。
 

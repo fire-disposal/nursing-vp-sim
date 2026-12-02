@@ -10,7 +10,7 @@ indexes. It cannot recover rows removed with the retired tables or column.
 The persona_platform_merge_log rollback evidence is deliberately preserved.
 
 Revision ID: r20261202db01
-Revises: r20261202pi01
+Revises: r20261202pi02
 """
 
 import sqlalchemy as sa
@@ -18,7 +18,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "r20261202db01"
-down_revision = "r20261202pi01"
+down_revision = "r20261202pi02"
 branch_labels = None
 depends_on = None
 
