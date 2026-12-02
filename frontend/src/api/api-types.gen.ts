@@ -1087,6 +1087,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/roleplay-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Roleplay Defaults
+         * @description 给病例表单提供同一份可编辑默认预设。
+         */
+        get: operations["get_roleplay_defaults_api_cases_roleplay_defaults_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/manage/list": {
         parameters: {
             query?: never;
@@ -1306,40 +1326,6 @@ export interface paths {
         put?: never;
         /** Send Message */
         post: operations["send_message_api_chat__record_id__message_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chat/{record_id}/message/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send Message Stream */
-        post: operations["send_message_stream_api_chat__record_id__message_stream_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chat/{record_id}/message/correct-last/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Correct Last Message Stream */
-        post: operations["correct_last_message_stream_api_chat__record_id__message_correct_last_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2237,23 +2223,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/training/{record_id}/initiative/trigger": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Trigger Initiative */
-        post: operations["trigger_initiative_api_training__record_id__initiative_trigger_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/training/{record_id}/scoring-status": {
         parameters: {
             query?: never;
@@ -2496,6 +2465,12 @@ export interface components {
         ApiSecretCreate: {
             /** Label */
             label: string;
+            /**
+             * Provider
+             * @default deepseek
+             * @enum {string}
+             */
+            provider: "deepseek" | "openai" | "anthropic" | "google";
             /** Raw Key */
             raw_key: string;
             /** Base Url */
@@ -2526,6 +2501,12 @@ export interface components {
             id: number;
             /** Label */
             label: string;
+            /**
+             * Provider
+             * @default deepseek
+             * @enum {string}
+             */
+            provider: "deepseek" | "openai" | "anthropic" | "google";
             /** Key Suffix */
             key_suffix: string;
             /**
@@ -2598,6 +2579,8 @@ export interface components {
         ApiSecretUpdate: {
             /** Label */
             label?: string | null;
+            /** Provider */
+            provider?: ("deepseek" | "openai" | "anthropic" | "google") | null;
             /** Base Url */
             base_url?: string | null;
             /** Price Input Per 1M */
@@ -3410,6 +3393,31 @@ export interface components {
              */
             is_current: boolean;
         };
+        /**
+         * CaseRoleplay
+         * @description 可编辑的角色扮演段与模型思考力度；独立于病例事实和学生简报。
+         */
+        CaseRoleplay: {
+            /**
+             * Instructions
+             * @default 你是一个有具体经历和顾虑的患者，不是回答题目的讲解员。
+             *     始终从患者第一人称回应；让身体感受、在意的事和护士刚才的言行共同决定这一次的反应。
+             *     可以简短回答、迟疑、追问、抱怨或表达安心，情绪随交流自然变化，不必每轮重复同一种反应。
+             *     使用符合人物经历的口语和细节；不要机械复述病例，不必把每次回复写成相同长度。
+             *     披露跟随话题：问题在含义上问到了就如实回答；追问时延续已经说过的内容，不要求固定关键词。
+             *     每次围绕当前最相关的一两件事，不一次倾倒全部病史；确实不知道或记不清就自然说明。
+             *     先考虑此刻的感受、顾虑和对方意图，再给出患者回应；只输出回应，不展示分析、评分或思考过程。
+             */
+            instructions: string;
+            /**
+             * Thinking Level
+             * @default off
+             * @enum {string}
+             */
+            thinking_level: "off" | "low" | "medium" | "high";
+        } & {
+            [key: string]: unknown;
+        };
         /** CaseSuggestionItem */
         CaseSuggestionItem: {
             /**
@@ -3507,11 +3515,6 @@ export interface components {
             old_password: string;
             /** New Password */
             new_password: string;
-        };
-        /** ChatCorrectionRequest */
-        ChatCorrectionRequest: {
-            /** Content */
-            content: string;
         };
         /** ChatMessageRequest */
         ChatMessageRequest: {
@@ -3732,8 +3735,26 @@ export interface components {
             /** School Id */
             school_id?: number | null;
         };
-        /** ClinicalEventItem */
-        ClinicalEventItem: {
+        /** ConversationAction */
+        ConversationAction: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "observe" | "act";
+            /** Command */
+            command: string;
+            /** Params */
+            params: {
+                [key: string]: string;
+            };
+        };
+        /** ConversationEventItem */
+        ConversationEventItem: {
             /** Id */
             id: number;
             /**
@@ -3750,6 +3771,63 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** ConversationEvidence */
+        ConversationEvidence: {
+            /** Finding Id */
+            finding_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @default observation
+             */
+            kind: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Message Id */
+            message_id?: number | null;
+        };
+        /** ConversationScenario */
+        ConversationScenario: {
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Setting
+             * @default
+             */
+            setting: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Learner Brief
+             * @default
+             */
+            learner_brief: string;
+        };
+        /** ConversationState */
+        ConversationState: {
+            scenario: components["schemas"]["ConversationScenario"];
+            /** Evidence */
+            evidence?: components["schemas"]["ConversationEvidence"][];
+            /** Actions */
+            actions?: components["schemas"]["ConversationAction"][];
+            /** Revision */
+            revision: number;
         };
         /** CostBreakdown */
         CostBreakdown: {
@@ -3821,25 +3899,6 @@ export interface components {
              * @default
              */
             message: string;
-        };
-        /**
-         * EndTrainingRequest
-         * @description 结束训练请求（全部可选，向后兼容无 body 调用）。
-         *
-         *     ``submit_nursing_record`` + ``nursing_record_sheet`` 构成**原子「提交并完成」**：
-         *     服务端在同一事务里先落盘草稿、冻结提交版本，再校验完成前置条件并完成训练——
-         *     学生看到的最后内容与被评分的内容必然一致。
-         */
-        EndTrainingRequest: {
-            /**
-             * Submit Nursing Record
-             * @default false
-             */
-            submit_nursing_record: boolean;
-            /** Nursing Record Sheet */
-            nursing_record_sheet?: {
-                [key: string]: unknown;
-            } | null;
         };
         /** ErrorItem */
         ErrorItem: {
@@ -4039,19 +4098,6 @@ export interface components {
             version: string;
         } & {
             [key: string]: unknown;
-        };
-        /** InitiativeTriggerResponse */
-        InitiativeTriggerResponse: {
-            /** Triggered */
-            triggered: boolean;
-            /** Message */
-            message?: string | null;
-            /** Id */
-            id?: number | null;
-            /** Emotion */
-            emotion?: {
-                [key: string]: unknown;
-            } | null;
         };
         /** LLMCallLogItem */
         LLMCallLogItem: {
@@ -6291,8 +6337,9 @@ export interface components {
             hide_case_info: boolean;
             /** Messages */
             messages: components["schemas"]["MessageItem"][];
-            /** Clinical Events */
-            clinical_events?: components["schemas"]["ClinicalEventItem"][];
+            /** Conversation Events */
+            conversation_events?: components["schemas"]["ConversationEventItem"][];
+            conversation?: components["schemas"]["ConversationState"] | null;
             score?: components["schemas"]["ScoreItem"] | null;
             patient_info?: components["schemas"]["PatientPublicInfo"] | null;
             /**
@@ -6355,10 +6402,6 @@ export interface components {
              * @default 0
              */
             initiative_count: number;
-            /** Message Correction */
-            message_correction?: {
-                [key: string]: unknown;
-            };
             /** Scene */
             scene?: {
                 [key: string]: unknown;
@@ -9659,6 +9702,26 @@ export interface operations {
             };
         };
     };
+    get_roleplay_defaults_api_cases_roleplay_defaults_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseRoleplay"];
+                };
+            };
+        };
+    };
     list_cases_manage_api_cases_manage_list_get: {
         parameters: {
             query?: {
@@ -10146,76 +10209,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatMessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    send_message_stream_api_chat__record_id__message_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatMessageRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    correct_last_message_stream_api_chat__record_id__message_correct_last_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatCorrectionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -12028,37 +12021,6 @@ export interface operations {
             };
         };
     };
-    trigger_initiative_api_training__record_id__initiative_trigger_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InitiativeTriggerResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_scoring_status_api_training__record_id__scoring_status_get: {
         parameters: {
             query?: never;
@@ -12099,11 +12061,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EndTrainingRequest"] | null;
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

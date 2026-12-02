@@ -64,8 +64,8 @@ class StuckRecordOutcome(StrEnum):
 
     * ``COMPLETED`` —— 已落 ``Score``：终态必须是 ``completed``
       （"有 Score ⇒ completed" 不变量；Score 已可见，标 failed 就是孤儿分）。
-    * ``DISCARDED`` —— 无学生消息：不可评分，也不该发失败通知。
-    * ``UNSCORED`` —— 有学生消息但无分：本次评分任务没有结果。
+    * ``DISCARDED`` —— 旧问诊记录无学生消息：不可评分，也不该发失败通知。
+    * ``UNSCORED`` —— 临床记录或有学生消息的问诊记录尚无分：本次评分任务没有结果。
     """
 
     COMPLETED = "completed"
@@ -90,7 +90,8 @@ def classify_stuck_records(db: Session, records: Sequence[TrainingRecord]) -> di
     """卡住评分记录的唯一分类器（批量，两查一算）。
 
     优先级：已落 Score 胜过一切（``COMPLETED``）——分已产生就必须可见；其次是
-    无学生消息（``DISCARDED``）；否则为 ``UNSCORED``，由调用方按自己的策略落终态：
+    旧问诊记录无学生消息（``DISCARDED``）；临床可只有观察/行动，其余为 ``UNSCORED``，
+    由调用方按自己的策略落终态：
 
     * 启动恢复把 ``UNSCORED`` 置回 ``pending`` 重新入队 —— 上一个进程崩溃时内存队列
       里的任务从未执行，重跑是唯一正确的恢复；
@@ -105,11 +106,12 @@ def classify_stuck_records(db: Session, records: Sequence[TrainingRecord]) -> di
         return {}
     scored = _scored_record_ids(db, record_ids)
     with_student = _record_ids_with_student_messages(db, record_ids)
+    clinical = {record.id for record in records if record.workflow_id == "clinical_reasoning"}
     outcomes: dict[int, StuckRecordOutcome] = {}
     for record_id in record_ids:
         if record_id in scored:
             outcomes[record_id] = StuckRecordOutcome.COMPLETED
-        elif record_id in with_student:
+        elif record_id in with_student or record_id in clinical:
             outcomes[record_id] = StuckRecordOutcome.UNSCORED
         else:
             outcomes[record_id] = StuckRecordOutcome.DISCARDED
@@ -153,28 +155,31 @@ SCORE_REVIEW_SNAPSHOT_FIELDS = ("reviewed_by", "detail_scores", "total_score", "
 
 
 def missing_snapshot_updates(record) -> dict:
-    """需要补写的**缺失**快照字段；已有值一律不动。
-
-    SCR-7：旧实现用
-    ``if not prompt_snapshot or not rubric_snapshot`` 触发，却在块内**无条件**重写两者 ——
-    只缺 rubric 的旧记录会被顺手改成"今天"的提示词，事后审计/回放/归因全部失真且无日志。
-    这里逐字段独立判定：冻结过的东西永不回写。
-
-    返回 ``{字段名: 新值}``；两个快照都在时返回空 dict（且不解析 workflow）。
-    """
-    if record.prompt_snapshot and record.rubric_snapshot:
+    """只从冻结病例补缺失 rubric；旧患者提示词未知，不拿今天的模板伪造历史。"""
+    if record.rubric_snapshot:
         return {}
 
     workflow = workflow_for_record(record)
-    updates: dict = {}
-    if not record.prompt_snapshot:
-        updates["prompt_snapshot"] = workflow.build_prompt_snapshot()
-    if not record.rubric_snapshot:
-        updates["rubric_snapshot"] = workflow.build_rubric_snapshot(
+    return {
+        "rubric_snapshot": workflow.build_rubric_snapshot(
             record.case_snapshot or {},
             overrides=(record.practice_snapshot or {}).get("features", {}),
         )
-    return updates
+    }
+
+
+def _skip_unconfigured_clinical_scoring(record: TrainingRecord) -> bool:
+    from modules.training.clinical_reasoning.scoring import (
+        NO_CLINICAL_RUBRIC_MESSAGE,
+        clinical_scoring_available,
+    )
+
+    if record.workflow_id != "clinical_reasoning" or clinical_scoring_available(record):
+        return False
+    if record.scoring_status != ScoringStatus.COMPLETED:
+        record.scoring_status = None
+        record.scoring_error = NO_CLINICAL_RUBRIC_MESSAGE
+    return True
 
 
 def snapshot_score_for_rescore(score: Score, review: ScoreReview | None) -> dict:
@@ -352,11 +357,14 @@ async def run_scoring_background(
 
         db.refresh(record)
 
-        # No student turn means there is no assessable nursing behavior.
-        # Treat it as discarded, not as failed scoring and not as a zero score.
-        if student_message_count(db, record_id) == 0:
+        # 旧问诊格式仍以对话为评估对象；clinical 还可以只有观察与行动。
+        if record.workflow_id == "history_taking" and student_message_count(db, record_id) == 0:
             log.info("评分跳过：无学生消息 record_id=%d", record_id)
             mark_discarded(db, record)
+            db.commit()
+            return None
+
+        if _skip_unconfigured_clinical_scoring(record):
             db.commit()
             return None
 
@@ -513,6 +521,17 @@ async def enqueue_scoring(
         QueueFullError: inline 模式下队列在入队超时内未腾出槽位 —— 不做任何补救，由调用方
             按自己的恢复策略处理（HTTP 回滚 503 / 走人交给结算清扫 / 结算重开记录 / 启动告警）。
     """
+    if db is not None:
+        record = db.get(TrainingRecord, record_id)
+        if record is not None and _skip_unconfigured_clinical_scoring(record):
+            return
+    else:
+        with SessionLocal() as check_db:
+            record = check_db.get(TrainingRecord, record_id)
+            if record is not None and _skip_unconfigured_clinical_scoring(record):
+                check_db.commit()
+                return
+
     if SCORING_EXECUTION == "job":
         if db is not None:
             # 同一事务：行锁已在本连接上，FK 校验不再跨事务等锁

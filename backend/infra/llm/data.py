@@ -11,8 +11,6 @@ log = logging.getLogger(__name__)
 
 from typing import TYPE_CHECKING
 
-from infra.llm.profile import PROFILES
-
 if TYPE_CHECKING:
     from models import ApiSecret
 
@@ -30,8 +28,6 @@ class LLMDataService:
             bindings_map: dict[str, ApiSecret] = {}
             for s in secrets:
                 profiles_map[s.id] = s
-                for purpose in PROFILES:
-                    bindings_map[purpose] = s
             return profiles_map, bindings_map
         except Exception:
             db.rollback()

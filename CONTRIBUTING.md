@@ -12,6 +12,7 @@
 ```bash
 pnpm check
 pnpm test:frontend
+pnpm test:agent
 TEST_DB_URL=postgresql://postgres:postgres@localhost:5432/nursing_test pnpm test:backend
 ```
 

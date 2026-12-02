@@ -23,7 +23,7 @@ import {
 	EMOTION_LABELS,
 	type Emotion4DLabel,
 	type EmotionState,
-} from "@/stores/trainingStore";
+} from "@/types/emotion";
 
 /**
  * 表现层试验台（M3）— 全程序化绘制的患者形象：不加载任何图片，脸是代码画出来的。

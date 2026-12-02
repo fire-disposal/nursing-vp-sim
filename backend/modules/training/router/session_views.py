@@ -13,7 +13,7 @@ from core.datetime_utils import parse_iso_datetime
 from core.exceptions import AuthError, NotFoundError
 from core.pagination import paginate
 from core.security import get_current_user
-from core.statuses import ScoringStatus, TrainingMode, TrainingStatus, normalize_training_mode
+from core.statuses import TrainingMode, TrainingStatus, normalize_training_mode
 from core.tenant import Scope, TenantScope, require_school, school_name_map, visible_class
 from models import (
     MEMBER_ROLE_STUDENT,
@@ -33,13 +33,13 @@ from modules.cases.revisions import require_current_revision
 from modules.questionnaires.response_service import count_pending_required
 from modules.training.blueprint import guided_hints
 from modules.training.clinical_reasoning.state import objectives_of, read_state
+from modules.training.conversation import conversation_for, result_label
 from modules.training.manifest import (
     ARTIFACT_DRAFT,
     ARTIFACT_SUBMITTED,
     ArtifactState,
     build_session_manifest,
 )
-from modules.training.pipeline.turn import TURN_KIND
 from modules.training.practice import practice_options as build_practice_options
 from modules.training.record_sorting import record_sort_expressions
 from modules.training.scoring.engine import DEFAULT_RAW_MAX, _resolve_rubric
@@ -48,6 +48,11 @@ from modules.training.scoring.grade_scope import grade_conditions, grade_expr
 from modules.training.scoring.review_focus import build_review_focus, review_focus_note
 from modules.training.scoring.validation import raw_view_from_display
 from modules.training.session.finalize import terminal_reason
+from modules.training.session.visibility import (
+    BLIND_BOX_PLACEHOLDER,
+    HIDDEN_CASE_PLACEHOLDER,
+    hidden_case_placeholder,
+)
 from modules.training.timing import DEFAULT_TIME_LIMIT_MINUTES
 from modules.training.timing import remaining_seconds as compute_remaining_seconds
 from modules.training.tools.nursing_record import get_nursing_record
@@ -62,7 +67,7 @@ from schemas import (
     TrainingRecordSummary,
 )
 from schemas.case_schema import normalize_gender
-from schemas.training.records import ClinicalEventItem
+from schemas.training.records import ConversationEventItem
 
 from .session import (
     _load_nursing_record,
@@ -94,24 +99,40 @@ def _artifact_states(db: Session, record: TrainingRecord) -> dict[str, ArtifactS
     }
 
 
-def _clinical_events(db: Session, record: TrainingRecord) -> list[ClinicalEventItem]:
+def _conversation_events(db: Session, record: TrainingRecord) -> list[ConversationEventItem]:
     """只读回放成功操作；观察标签取已保存的公有证据，不回查隐藏病例。"""
-    if record.workflow_id != "clinical_reasoning":
-        return []
-
     observed_labels = {
         item.get("finding_id"): item.get("label") for item in read_state(record.runtime_state)["evidence"]
     }
     action_labels = {item.get("id"): item.get("label") for item in objectives_of(record.case_snapshot)["must_act"]}
     actions = (
         db.query(TrainingAction)
-        .filter(TrainingAction.record_id == record.id, TrainingAction.kind == "clinical_judgment")
+        .filter(
+            TrainingAction.record_id == record.id,
+            TrainingAction.kind.in_(["clinical_judgment", "physical_exam"]),
+        )
         .order_by(TrainingAction.created_at.asc(), TrainingAction.id.asc())
         .all()
     )
-    events: list[ClinicalEventItem] = []
+    events: list[ConversationEventItem] = []
     for action in actions:
         params = action.input or {}
+        if action.kind == "physical_exam":
+            result = ((action.result or {}).get("data") or {}).get("result")
+            target_id = str(params.get("op_type") or "")
+            if target_id and isinstance(result, dict) and result.get("value") is not None:
+                events.append(
+                    ConversationEventItem(
+                        id=action.id,
+                        kind="observe",
+                        target_id=target_id,
+                        label=result_label(result),
+                        created_at=action.created_at,
+                    )
+                )
+            continue
+        if record.workflow_id != "clinical_reasoning":
+            continue
         finding_id = str(params.get("finding_id") or "")
         objective_id = str(params.get("objective_id") or "")
         # 旧行不保存 command；没有目标或同时带两种目标时不猜测发生了哪种动作。
@@ -130,7 +151,7 @@ def _clinical_events(db: Session, record: TrainingRecord) -> list[ClinicalEventI
         if not isinstance(label, str) or not label.strip():
             continue
         events.append(
-            ClinicalEventItem(
+            ConversationEventItem(
                 id=action.id,
                 kind=kind,
                 target_id=target_id,
@@ -139,28 +160,6 @@ def _clinical_events(db: Session, record: TrainingRecord) -> list[ClinicalEventI
             )
         )
     return events
-
-
-#: 训练中隐藏病例身份时对外的占位文案；搜索框按同一套文案匹配（见下方 search 过滤）
-BLIND_BOX_PLACEHOLDER = "盲盒训练"
-HIDDEN_CASE_PLACEHOLDER = "隐藏病例练习"
-
-
-def _hidden_case(record: TrainingRecord) -> str | None:
-    """训练期间隐藏病例身份的占位文案；未隐藏或已结束返回 None。
-
-    触发源二选一：自主盲盒（mode=blind_box，随机病例）或作业隐藏开关
-    （behavior.hide_case_info，教师指定病例）。结束后揭示以便复盘。
-    """
-    behavior = (record.practice_snapshot or {}).get("behavior", {}) or {}
-    mode = normalize_training_mode(behavior.get("mode"))
-    if mode == TrainingMode.BLIND_BOX.value:
-        placeholder = BLIND_BOX_PLACEHOLDER
-    elif bool(behavior.get("hide_case_info")):
-        placeholder = HIDDEN_CASE_PLACEHOLDER
-    else:
-        return None
-    return placeholder if record.status == TrainingStatus.IN_PROGRESS else None
 
 
 @dataclass
@@ -421,7 +420,7 @@ def get_records(
         TrainingRecordBrief(
             id=r.id,
             case_id=r.case_id,
-            case_name=_hidden_case(r) or (r.case.name if r.case else ""),
+            case_name=hidden_case_placeholder(r) or (r.case.name if r.case else ""),
             user_id=r.user_id,
             user_display_name=r.user.display_name if r.user else "",
             user_student_id=r.user.student_id if r.user else None,
@@ -603,37 +602,7 @@ def get_record_detail(
 
             emotion = serialize_emotion_vector(es.vector)
         initiative_count = session_state.initiative_count or 0
-    correction_raw = dict(record.runtime_state or {}).get("message_correction")
-    correction_state = correction_raw if isinstance(correction_raw, dict) else {}
     mode = normalize_training_mode((record.practice_snapshot or {}).get("behavior", {}).get("mode"))
-    correction_limit = int(correction_state.get("limit") or 3)
-    correction_used = max(0, int(correction_state.get("used") or 0))
-    eligible_last_message_id = None
-    if (
-        record.status == TrainingStatus.IN_PROGRESS
-        and record.scoring_status not in {ScoringStatus.PENDING, ScoringStatus.PROCESSING, ScoringStatus.COMPLETED}
-        and score is None
-        and correction_used < correction_limit
-        and mode != TrainingMode.ASSESSMENT.value
-    ):
-        ordered_messages = list(record.messages or [])
-        patient = ordered_messages[-1] if ordered_messages and ordered_messages[-1].role == "patient" else None
-        student_idx = len(ordered_messages) - 2 if patient is not None else len(ordered_messages) - 1
-        if student_idx >= 0 and ordered_messages[student_idx].role == "student":
-            student = ordered_messages[student_idx]
-            mutation = (
-                db.query(TrainingAction.id)
-                .filter(
-                    TrainingAction.record_id == record.id,
-                    # 回合本身（kind=chat_turn）不是"工具操作"（在学生发言前登记）
-                    TrainingAction.kind != TURN_KIND,
-                    TrainingAction.kind != "load",
-                    TrainingAction.created_at > student.created_at,
-                )
-                .first()
-            )
-            if mutation is None:
-                eligible_last_message_id = student.id
 
     # ── W5 复盘闭环：关键选择投影 + 再练习入口（只对已结束的训练有意义）──
     raw_detail: dict = {}
@@ -659,7 +628,7 @@ def get_record_detail(
     if record.status == TrainingStatus.COMPLETED:
         options = build_practice_options(db, source=record, require_current_revision=require_current_revision)
 
-    hidden_placeholder = _hidden_case(record)
+    hidden_placeholder = hidden_case_placeholder(record)
     nursing_sheet, nursing_submitted_at = _load_nursing_record(db, record.id)
     # 本次训练的 workflow 以**记录冻结值**为准（manifest/features/可用性同源）
     workflow = workflow_for_record(record)
@@ -683,7 +652,8 @@ def get_record_detail(
         mode=mode,
         hide_case_info=bool(hidden_placeholder),
         messages=record.messages,  # ty: ignore[invalid-argument-type]
-        clinical_events=_clinical_events(db, record),
+        conversation_events=(conversation_events := _conversation_events(db, record)),
+        conversation=conversation_for(record, case_data, conversation_events, hide_case_info=bool(hidden_placeholder)),
         score=score_obj,
         patient_info=PatientPublicInfo.model_validate(redacted_patient_info if hidden_placeholder else patient_info),
         patient_gender="" if hidden_placeholder else normalize_gender(str(patient_info.get("gender") or "")) or "",
@@ -713,12 +683,6 @@ def get_record_detail(
         terminal_reason=terminal_reason(record),
         emotion=emotion,
         initiative_count=initiative_count,
-        message_correction={
-            "used": correction_used,
-            "limit": correction_limit,
-            "remaining": max(0, correction_limit - correction_used),
-            "eligible_last_message_id": eligible_last_message_id,
-        },
         # 只有引导模式披露问诊线索；独立考核与盲盒均保持隐藏。
         required_inquiries=(case_data.get("required_inquiries", []) if mode == TrainingMode.GUIDED.value else []),
         # 引导提示优先给"领域 + 评估意义"（蓝图），而不是清单原句。
@@ -781,7 +745,7 @@ def export_record_experience(
         emotion_events,
         actions,
         # 病例展示名走与详情页同一规则：进行中的盲盒/隐藏病例用占位文案，不因导出而泄露
-        case_name=_hidden_case(record) or (record.case.name if record.case else ""),
+        case_name=hidden_case_placeholder(record) or (record.case.name if record.case else ""),
         case_revision_no=case_revision.revision_no if case_revision else None,
         nursing_record=get_nursing_record(db, record_id),
         rubric=_resolve_rubric(db, record),

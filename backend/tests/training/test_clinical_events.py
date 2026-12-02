@@ -94,7 +94,7 @@ def test_detail_replays_only_public_successful_actions_in_time_order(pg_session,
     response = client.get(f"/api/training/records/{record.id}")
 
     assert response.status_code == 200, response.text
-    events = response.json()["clinical_events"]
+    events = response.json()["conversation_events"]
     assert [event["id"] for event in events] == [observation.id, tied.id, action.id]
     assert [event["kind"] for event in events] == ["observe", "act", "act"]
     assert [event["label"] for event in events] == ["已测得的脉搏", "完成交接", "完成交接"]
@@ -120,10 +120,10 @@ def test_observation_prefers_saved_result_then_current_observed_evidence(pg_sess
     response = client.get(f"/api/training/records/{record.id}")
 
     assert response.status_code == 200, response.text
-    assert [event["label"] for event in response.json()["clinical_events"]] == ["当次已保存结果", "当前已观察结果"]
+    assert [event["label"] for event in response.json()["conversation_events"]] == ["当次已保存结果", "当前已观察结果"]
 
 
-def test_history_taking_does_not_gain_clinical_events(pg_session, training, client):
+def test_history_taking_does_not_gain_conversation_events(pg_session, training, client):
     record, _ = training
     record.workflow_id = "history_taking"
     _action(pg_session, record, params={"objective_id": "handover"})
@@ -131,7 +131,7 @@ def test_history_taking_does_not_gain_clinical_events(pg_session, training, clie
     response = client.get(f"/api/training/records/{record.id}")
 
     assert response.status_code == 200, response.text
-    assert response.json()["clinical_events"] == []
+    assert response.json()["conversation_events"] == []
 
 
 def test_other_student_cannot_read_event_history(pg_session, training, client):
@@ -143,4 +143,37 @@ def test_other_student_cannot_read_event_history(pg_session, training, client):
     response = client.get(f"/api/training/records/{record.id}")
 
     assert response.status_code == 403
-    assert "clinical_events" not in response.json()
+    assert "conversation_events" not in response.json()
+
+
+def test_history_actions_and_replay_share_declared_exam_results(pg_session, training, client):
+    record, _ = training
+    record.workflow_id = "history_taking"
+    record.case_snapshot = {
+        "patient_info": {"name": "患者", "age": 20, "gender": "女"},
+        "chief_complaint": "咳嗽",
+        "activities": {"physical_exam": {"enabled": True, "config": {"vital_signs": {"temperature": "38.4"}}}},
+    }
+    _action(
+        pg_session,
+        record,
+        kind="physical_exam",
+        params={"op_type": "temp"},
+        result={
+            "data": {"result": {"type": "temp", "label": "体温", "value": "38.4", "unit": "°C"}},
+        },
+    )
+    response = client.get(f"/api/training/records/{record.id}")
+    assert response.status_code == 200, response.text
+    detail = response.json()
+    assert [item["label"] for item in detail["conversation_events"]] == ["体温：38.4°C"]
+    assert detail["conversation"]["actions"] == [
+        {
+            "id": "exam:temp",
+            "label": "体温",
+            "kind": "observe",
+            "command": "physical_exam.measure",
+            "params": {"op_type": "temp"},
+        },
+    ]
+    assert "38.4" not in str(detail["conversation"]["actions"])

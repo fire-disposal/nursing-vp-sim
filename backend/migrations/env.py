@@ -21,6 +21,12 @@ config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("postgresql://", "
 target_metadata = Base.metadata
 
 
+def include_object(obj, name, type_, reflected, compare_to):
+    # c5a8e1f3d7b2 的降级依赖这张表精确恢复 platform 授予。它由迁移维护，
+    # 不属于运行时 ORM；只排除这一张辅助表，其他未建模对象仍须暴露漂移。
+    return not (type_ == "table" and name == "persona_platform_merge_log" and reflected and compare_to is None)
+
+
 def run_migrations_offline():
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
@@ -28,6 +34,7 @@ def run_migrations_offline():
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -50,7 +57,7 @@ def run_migrations_online():
         connectable = engine
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(connection=connection, target_metadata=target_metadata, include_object=include_object)
         with context.begin_transaction():
             context.run_migrations()
 

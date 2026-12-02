@@ -79,6 +79,7 @@ jobs:
           required_files=(
             Dockerfile.backend
             Dockerfile.frontend
+            agent-runtime/Dockerfile
             deploy/docker-compose.prod.yml
             deploy/rollback.sh
             deploy/db-backup.sh
@@ -226,11 +227,22 @@ jobs:
           cache-to: type=gha,mode=min
           provenance: true
 
+      - name: Build & push patient agent
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: agent-runtime/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.owner.outputs.value }}/nursing-vp-sim-agent:${{ steps.resolve_version.outputs.version }}
+          cache-from: type=gha,scope=patient-agent
+          cache-to: type=gha,scope=patient-agent,mode=min
+          provenance: true
+
       - name: Verify images exist in registry
         run: |
           OWNER="${{ steps.owner.outputs.value }}"
           VER="${{ steps.resolve_version.outputs.version }}"
-          for repo in nursing-vp-sim-backend nursing-vp-sim-frontend; do
+          for repo in nursing-vp-sim-backend nursing-vp-sim-frontend nursing-vp-sim-agent; do
             if docker manifest inspect "${{ env.REGISTRY }}/$OWNER/$repo:$VER" >/dev/null 2>&1; then
               echo "  ✓ $repo:$VER"
             else
@@ -320,6 +332,7 @@ jobs:
             }
 
             OLD_IMG=\$(docker inspect --format '{{.Config.Image}}' nursing-vp-sim-backend-1 2>/dev/null || echo "")
+            OLD_AGENT_IMG=\$(docker inspect --format '{{.Config.Image}}' nursing-vp-sim-agent-1 2>/dev/null || true)
             OLD_DB_REV=\$(docker exec nursing-vp-sim-backend-1 alembic current 2>/dev/null | head -1 | awk '{print \$1}' || true)
             echo ">> Current: \${OLD_IMG:-none} (db=\${OLD_DB_REV:-unknown})"
 
@@ -328,7 +341,7 @@ jobs:
               local ok=yes
               if [ -n "\$OLD_DB_REV" ]; then
                 echo "  >> alembic downgrade → \$OLD_DB_REV"
-                IMAGE_VERSION=$VER docker compose -f docker-compose.yml --env-file .env run --rm --no-deps backend alembic downgrade "\$OLD_DB_REV" \
+                IMAGE_VERSION=$VER docker compose -f docker-compose.yml --env-file .env run --rm -T --no-deps backend alembic downgrade "\$OLD_DB_REV" </dev/null \
                   || { echo "::error::alembic downgrade 到 \$OLD_DB_REV 失败——数据库状态未知，需人工恢复: \$BAK"; ok=no; }
               else
                 echo "  ⚠ 无部署前 DB revision，跳过自动迁移回退（需人工核对数据库）"
@@ -337,11 +350,15 @@ jobs:
               if [ -n "\$OLD_IMG" ]; then
                 local old_ver
                 old_ver=\$(echo "\$OLD_IMG" | rev | cut -d: -f1 | rev)
-                if IMAGE_VERSION=\$old_ver docker compose -f docker-compose.yml --env-file .env up -d --remove-orphans; then
+                if AGENT_RUNTIME_IMAGE=\${OLD_AGENT_IMG:-ghcr.io/$OWNER/nursing-vp-sim-agent:$VER} IMAGE_VERSION=\$old_ver docker compose -f docker-compose.yml --env-file .env up -d --remove-orphans; then
                   local hok=no
                   for i in \$(seq 1 30); do
                     S=\$(docker inspect --format '{{.State.Health.Status}}' nursing-vp-sim-backend-1 2>/dev/null || echo "")
-                    [ "\$S" = healthy ] && { hok=yes; break; }
+                    local agent_ok=yes
+                    if [ -n "\$OLD_AGENT_IMG" ]; then
+                      [ "\$(docker inspect --format '{{.State.Health.Status}}' nursing-vp-sim-agent-1 2>/dev/null || true)" = healthy ] || agent_ok=no
+                    fi
+                    [ "\$S" = healthy ] && [ "\$agent_ok" = yes ] && { hok=yes; break; }
                     [ "\$S" = unhealthy ] && break
                     sleep 2
                   done
@@ -387,12 +404,14 @@ jobs:
 
             IMAGE_VERSION=$VER docker compose -f docker-compose.yml --env-file .env up -d --remove-orphans
 
-            echo ">> Health check (backend + frontend)..."
+            echo ">> Health check (backend + frontend + patient agent)..."
             BOK=false
             FOK=false
+            AOK=false
             for i in \$(seq 1 30); do
               BS=\$(docker inspect --format '{{.State.Health.Status}}' nursing-vp-sim-backend-1 2>/dev/null || echo "")
               FS=\$(docker inspect --format '{{.State.Health.Status}}' nursing-vp-sim-frontend-1 2>/dev/null || echo "")
+              AS=\$(docker inspect --format '{{.State.Health.Status}}' nursing-vp-sim-agent-1 2>/dev/null || echo "")
               case "\$BS" in
                 unhealthy)
                   rollback_deploy "backend unhealthy!"
@@ -405,13 +424,17 @@ jobs:
                   exit 1 ;;
                 healthy) FOK=true ;;
               esac
-              if [ "\$BOK" = true ] && [ "\$FOK" = true ]; then
-                echo "  ✓ backend + frontend healthy (\$((i * 2))s)"
+              case "\$AS" in
+                unhealthy) rollback_deploy "patient agent unhealthy!"; exit 1 ;;
+                healthy) AOK=true ;;
+              esac
+              if [ "\$BOK" = true ] && [ "\$FOK" = true ] && [ "\$AOK" = true ]; then
+                echo "  ✓ backend + frontend + patient agent healthy (\$((i * 2))s)"
                 break
               fi
               sleep 2
             done
-            [ "\$BOK" = true ] && [ "\$FOK" = true ] || { rollback_deploy "health check timeout."; exit 1; }
+            [ "\$BOK" = true ] && [ "\$FOK" = true ] && [ "\$AOK" = true ] || { rollback_deploy "health check timeout."; exit 1; }
 
             # 断言**跑起来的版本 == 本次发布的版本**。
             # 只 `curl -sf` 是不够的：容器没被重建时它照样 200，于是"部署成功"可能是旧代码在跑
@@ -423,7 +446,7 @@ jobs:
               exit 1
             fi
             echo ">> v\$RUNNING_VER ✓（版本已断言）"
-            echo "$VER|\$(date -u +%Y-%m-%dT%H:%M:%SZ)|ghcr.io/$OWNER/nursing-vp-sim-backend:$VER|ghcr.io/$OWNER/nursing-vp-sim-frontend:$VER|\$(docker exec nursing-vp-sim-backend-1 alembic current 2>/dev/null | head -1 | awk '{print \$1}')" >> .version-history-prod
+            echo "$VER|\$(date -u +%Y-%m-%dT%H:%M:%SZ)|ghcr.io/$OWNER/nursing-vp-sim-backend:$VER|ghcr.io/$OWNER/nursing-vp-sim-frontend:$VER|\$(docker exec nursing-vp-sim-backend-1 alembic current 2>/dev/null | head -1 | awk '{print \$1}')|deploy|ghcr.io/$OWNER/nursing-vp-sim-agent:$VER" >> .version-history-prod
             tail -50 .version-history-prod > .version-history-prod.tmp && mv .version-history-prod.tmp .version-history-prod
             # Stability-aware prune: keep long-running (>=24h) + in-use + recent rollback buffer
             bash deploy/prune-images.sh || echo "⚠ image prune skipped (non-fatal)"

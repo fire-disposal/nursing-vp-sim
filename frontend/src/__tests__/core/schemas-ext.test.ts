@@ -98,7 +98,13 @@ describe("assignmentSchema", () => {
 });
 
 describe("secretFormSchema", () => {
-	const valid = { label: "主密钥", monthlyLimit: 100, priceInput: 0.5, priceOutput: 0.5, priority: 1, modelOverride: null };
+	it("原生供应商必须明确模型与人民币单价", () => {
+		const data = { provider: "anthropic", label: "会话", monthlyLimit: null, priceInput: 1, priceOutput: 2, priority: 0, modelOverride: null };
+		expect(secretFormSchema.safeParse(data).success).toBe(false);
+		expect(secretFormSchema.safeParse({ ...data, modelOverride: "authored-model" }).success).toBe(true);
+		expect(secretFormSchema.safeParse({ ...data, modelOverride: "authored-model", priceInput: null }).success).toBe(false);
+	});
+	const valid = { provider: "deepseek", label: "主密钥", monthlyLimit: 100, priceInput: 0.5, priceOutput: 0.5, priority: 1, modelOverride: null };
 
 	it("accepts valid secret without optional fields", () => {
 		expect(secretFormSchema.safeParse(valid).success).toBe(true);

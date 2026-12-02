@@ -5411,6 +5411,33 @@
         }
       }
     },
+    "/api/cases/roleplay-defaults": {
+      "get": {
+        "tags": [
+          "病例"
+        ],
+        "summary": "Get Roleplay Defaults",
+        "description": "给病例表单提供同一份可编辑默认预设。",
+        "operationId": "get_roleplay_defaults_api_cases_roleplay_defaults_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseRoleplay"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/cases/manage/list": {
       "get": {
         "tags": [
@@ -6308,120 +6335,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatMessageResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chat/{record_id}/message/stream": {
-      "post": {
-        "tags": [
-          "对话"
-        ],
-        "summary": "Send Message Stream",
-        "operationId": "send_message_stream_api_chat__record_id__message_stream_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "record_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Record Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatMessageRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chat/{record_id}/message/correct-last/stream": {
-      "post": {
-        "tags": [
-          "对话"
-        ],
-        "summary": "Correct Last Message Stream",
-        "operationId": "correct_last_message_stream_api_chat__record_id__message_correct_last_stream_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "record_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Record Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatCorrectionRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }
@@ -10534,53 +10447,6 @@
         }
       }
     },
-    "/api/training/{record_id}/initiative/trigger": {
-      "post": {
-        "tags": [
-          "训练"
-        ],
-        "summary": "Trigger Initiative",
-        "operationId": "trigger_initiative_api_training__record_id__initiative_trigger_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "record_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Record Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InitiativeTriggerResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/training/{record_id}/scoring-status": {
       "get": {
         "tags": [
@@ -10651,23 +10517,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/EndTrainingRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -11302,6 +11151,17 @@
             "minLength": 1,
             "title": "Label"
           },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "deepseek",
+              "openai",
+              "anthropic",
+              "google"
+            ],
+            "title": "Provider",
+            "default": "deepseek"
+          },
           "raw_key": {
             "type": "string",
             "maxLength": 500,
@@ -11380,6 +11240,17 @@
           "label": {
             "type": "string",
             "title": "Label"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "deepseek",
+              "openai",
+              "anthropic",
+              "google"
+            ],
+            "title": "Provider",
+            "default": "deepseek"
           },
           "key_suffix": {
             "type": "string",
@@ -11521,6 +11392,23 @@
               }
             ],
             "title": "Label"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deepseek",
+                  "openai",
+                  "anthropic",
+                  "google"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           },
           "base_url": {
             "anyOf": [
@@ -13573,6 +13461,30 @@
         "title": "CaseRevisionItem",
         "description": "病例版本（不可变内容快照）—— 教师侧「版本」视图。"
       },
+      "CaseRoleplay": {
+        "properties": {
+          "instructions": {
+            "type": "string",
+            "title": "Instructions",
+            "default": "你是一个有具体经历和顾虑的患者，不是回答题目的讲解员。\n始终从患者第一人称回应；让身体感受、在意的事和护士刚才的言行共同决定这一次的反应。\n可以简短回答、迟疑、追问、抱怨或表达安心，情绪随交流自然变化，不必每轮重复同一种反应。\n使用符合人物经历的口语和细节；不要机械复述病例，不必把每次回复写成相同长度。\n披露跟随话题：问题在含义上问到了就如实回答；追问时延续已经说过的内容，不要求固定关键词。\n每次围绕当前最相关的一两件事，不一次倾倒全部病史；确实不知道或记不清就自然说明。\n先考虑此刻的感受、顾虑和对方意图，再给出患者回应；只输出回应，不展示分析、评分或思考过程。"
+          },
+          "thinking_level": {
+            "type": "string",
+            "enum": [
+              "off",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Thinking Level",
+            "default": "off"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "CaseRoleplay",
+        "description": "可编辑的角色扮演段与模型思考力度；独立于病例事实和学生简报。"
+      },
       "CaseSuggestionItem": {
         "properties": {
           "field": {
@@ -13781,22 +13693,6 @@
           "new_password"
         ],
         "title": "ChangePasswordRequest"
-      },
-      "ChatCorrectionRequest": {
-        "properties": {
-          "content": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Content"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "content"
-        ],
-        "title": "ChatCorrectionRequest"
       },
       "ChatMessageRequest": {
         "properties": {
@@ -14227,7 +14123,47 @@
         "type": "object",
         "title": "ClassUpdate"
       },
-      "ClinicalEventItem": {
+      "ConversationAction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "observe",
+              "act"
+            ],
+            "title": "Kind"
+          },
+          "command": {
+            "type": "string",
+            "title": "Command"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "command",
+          "params"
+        ],
+        "title": "ConversationAction"
+      },
+      "ConversationEventItem": {
         "properties": {
           "id": {
             "type": "integer",
@@ -14263,7 +14199,108 @@
           "label",
           "created_at"
         ],
-        "title": "ClinicalEventItem"
+        "title": "ConversationEventItem"
+      },
+      "ConversationEvidence": {
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "title": "Finding Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "observation"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "finding_id",
+          "label"
+        ],
+        "title": "ConversationEvidence"
+      },
+      "ConversationScenario": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "setting": {
+            "type": "string",
+            "title": "Setting",
+            "default": ""
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "learner_brief": {
+            "type": "string",
+            "title": "Learner Brief",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ConversationScenario"
+      },
+      "ConversationState": {
+        "properties": {
+          "scenario": {
+            "$ref": "#/components/schemas/ConversationScenario"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationEvidence"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationAction"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario",
+          "revision"
+        ],
+        "title": "ConversationState"
       },
       "CostBreakdown": {
         "properties": {
@@ -14420,30 +14457,6 @@
         },
         "type": "object",
         "title": "DeleteSchoolResponse"
-      },
-      "EndTrainingRequest": {
-        "properties": {
-          "submit_nursing_record": {
-            "type": "boolean",
-            "title": "Submit Nursing Record",
-            "default": false
-          },
-          "nursing_record_sheet": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nursing Record Sheet"
-          }
-        },
-        "type": "object",
-        "title": "EndTrainingRequest",
-        "description": "结束训练请求（全部可选，向后兼容无 body 调用）。\n\n``submit_nursing_record`` + ``nursing_record_sheet`` 构成**原子「提交并完成」**：\n服务端在同一事务里先落盘草稿、冻结提交版本，再校验完成前置条件并完成训练——\n学生看到的最后内容与被评分的内容必然一致。"
       },
       "ErrorItem": {
         "properties": {
@@ -14813,53 +14826,6 @@
           "version"
         ],
         "title": "HealthResponse"
-      },
-      "InitiativeTriggerResponse": {
-        "properties": {
-          "triggered": {
-            "type": "boolean",
-            "title": "Triggered"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
-          },
-          "emotion": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Emotion"
-          }
-        },
-        "type": "object",
-        "required": [
-          "triggered"
-        ],
-        "title": "InitiativeTriggerResponse"
       },
       "LLMCallLogItem": {
         "properties": {
@@ -20279,12 +20245,22 @@
             "type": "array",
             "title": "Messages"
           },
-          "clinical_events": {
+          "conversation_events": {
             "items": {
-              "$ref": "#/components/schemas/ClinicalEventItem"
+              "$ref": "#/components/schemas/ConversationEventItem"
             },
             "type": "array",
-            "title": "Clinical Events"
+            "title": "Conversation Events"
+          },
+          "conversation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "score": {
             "anyOf": [
@@ -20407,11 +20383,6 @@
             "type": "integer",
             "title": "Initiative Count",
             "default": 0
-          },
-          "message_correction": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Message Correction"
           },
           "scene": {
             "anyOf": [

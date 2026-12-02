@@ -103,7 +103,7 @@ def _sorted_events(events: Sequence[tuple[datetime | None, dict[str, Any]]]) -> 
 
 
 def _comfort(state: Mapping[str, Any]) -> int | None:
-    """舒适度（0-100）——与主动追问的 mood 口径同一公式（``patient_ai/initiative.py``）：
+    """历史舒适度（0-100），沿用原记录的四维展示口径：
 
     ``comfort = 100 - 0.5*anxiety - 0.5*irritation``（四维皆为 0-100 展示刻度）。
     四维不全时返回 None：宁可缺，不臆造。
@@ -511,13 +511,15 @@ def build_experience_record(
         case_data=case_data,
         gaps=gaps,
     )
+    completion = case_data.get("completion")
+    legacy_required = completion.get("required_artifacts", []) if isinstance(completion, dict) else []
     emotion_pairs = [_emotion_event_view(event) for event in emotion_events or []]
     events: list[tuple[datetime | None, dict[str, Any]]] = [
         *_message_events(messages, gaps),
         *_exam_section(runtime_state, actions, gaps),
         *_artifact_events(
             nursing_record,
-            required=ARTIFACT_KIND_NURSING_RECORD in workflow.required_artifacts_for(case_data),
+            required=isinstance(legacy_required, list) and ARTIFACT_KIND_NURSING_RECORD in legacy_required,
             gaps=gaps,
         ),
         *emotion_pairs,

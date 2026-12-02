@@ -2,7 +2,7 @@
 
 消费者是**病例生成**（骨架、参考病例、字段级重生成），不是患者扮演：这里输出的是
 给作者侧 LLM 看的病例摘要（含隐藏信息与必须采集项），不得进入学生可见对话。
-患者扮演的模板变量见 ``modules/training/context/case_vars.py``。
+患者上下文由 ``modules/training/patient_context.py`` 生成。
 """
 
 from __future__ import annotations

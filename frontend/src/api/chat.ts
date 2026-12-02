@@ -1,65 +1,14 @@
-import { reportError } from "@/utils/telemetry";
-import type { InitiativeStateData, StreamDonePayload } from "./sse";
-import { postStream } from "./stream";
+import type { ApiPath } from "./api-path";
+import type { components } from "./api-types.gen";
+import { api } from "./client";
 
-export async function sendMessageStream(
-	recordId: number | string,
-	content: string,
-	onChunk: (text: string) => void,
-	onDone: (id?: number, payload?: StreamDonePayload) => void,
-	onError: (msg: string) => void,
-	signal?: AbortSignal,
-	onEmotionChange?: (change: {
-		trust: number;
-		anxiety: number;
-		irritation: number;
-		cooperation: number;
-		dominant_state?: string;
-	}) => void,
-	onInitiativeState?: (data: InitiativeStateData) => void,
-) {
-	return postStream({
-		url: `/api/chat/${recordId}/message/stream`,
-		body: { content },
-		signal,
-		reportFailure: (kind, message, url) => reportError(kind, message, url),
-		handlers: {
-			onChunk,
-			onDone,
-			onError,
-			onEmotionChange,
-			onInitiativeState,
-		},
-	});
-}
-
-export async function correctLastMessageStream(
-	recordId: number | string,
-	content: string,
-	onChunk: (text: string) => void,
-	onDone: (payload: StreamDonePayload) => void,
-	onError: (msg: string) => void,
-	signal?: AbortSignal,
-	onEmotionChange?: (change: {
-		trust: number;
-		anxiety: number;
-		irritation: number;
-		cooperation: number;
-		dominant_state?: string;
-	}) => void,
-	onInitiativeState?: (data: InitiativeStateData) => void,
-) {
-	return postStream({
-		url: `/api/chat/${recordId}/message/correct-last/stream`,
-		body: { content },
-		signal,
-		reportFailure: (kind, message, url) => reportError(kind, message, url),
-		handlers: {
-			onChunk,
-			onDone: (_id, payload) => onDone(payload ?? {}),
-			onError,
-			onEmotionChange,
-			onInitiativeState,
-		},
-	});
+/** 两种训练共用的患者回合；request_id 由会话 controller 管理。 */
+export async function sendTrainingMessage(recordId: number | string, content: string, requestId: string) {
+	const response = await api.post<components["schemas"]["ChatMessageResponse"]>(
+		`/chat/${recordId}/message` as ApiPath,
+		{ content, request_id: requestId },
+		// 患者回合服务端预算为 90s；留出响应与落盘时间。
+		{ timeout: 100_000 },
+	);
+	return response.data;
 }

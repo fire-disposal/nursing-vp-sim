@@ -391,9 +391,9 @@ def test_unknown_assignment_id_is_404(pg_session, client):
     assert client(student).get("/api/students/assignments/does-not-exist").status_code == 404
 
 
-# ── 公开训练要求：预计时限 / 要做的操作 / 必交产物 ──
+# ── 公开训练要求：预计时限 / 当前可用操作 ──
 #
-# 三件事都来自已有声明（病例列、病例 activities、completion.required_artifacts），
+# 时限与操作来自病例声明；旧 completion 不再形成交卷门禁。
 # 这里只锁「学生看到什么」，不锁投影实现。
 
 CASE_WITH_ACTIVITIES = {
@@ -432,7 +432,7 @@ def test_requirements_expose_configured_activities_with_public_labels(pg_session
 
     labels = {item["id"]: item["label"] for item in body["required_activities"]}
     # 标签来自 Activity 登记表；只投影 id + label，不带 config
-    assert labels == {"physical_exam": "床旁检查", "nursing_record": "护理记录"}
+    assert labels == {"physical_exam": "床旁检查"}
     assert all(set(item) == {"id", "label"} for item in body["required_activities"])
 
 
@@ -466,8 +466,8 @@ def test_no_extra_required_artifacts_is_reported_explicitly(pg_session, client):
     assert body["required_artifacts"] == []
 
 
-def test_case_declared_completion_artifact_is_exposed_with_label(pg_session, client):
-    """病例显式声明 completion.required_artifacts → 学生看到必交项与它的公开标签。"""
+def test_legacy_completion_artifact_no_longer_blocks_training(pg_session, client):
+    """历史病例保留原声明，新训练不再要求退休的护理记录提交。"""
     school = ensure_school(pg_session)
     teacher = make_user(pg_session, school=school, personas=("teacher",))
     student = make_user(pg_session, school=school)
@@ -482,7 +482,7 @@ def test_case_declared_completion_artifact_is_exposed_with_label(pg_session, cli
 
     body = client(student).get(f"/api/students/assignments/{assignment.id}").json()
 
-    assert body["required_artifacts"] == [{"kind": "nursing_record", "label": "护理记录"}]
+    assert body["required_artifacts"] == []
 
 
 def test_requirements_do_not_leak_teacher_side_content(pg_session, client):

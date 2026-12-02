@@ -21,6 +21,7 @@ import EmptyState from "@/components/ui/empty-state";
 import ErrorState from "@/components/ui/error-state";
 import StatCard from "@/components/ui/stat-card";
 import { Table } from "@mantine/core";
+import { LLM_PURPOSE_LABELS } from "@/config/llm-purposes";
 import { useChartTheme } from "@/hooks/useChartTheme";
 import useAuthStore from "@/stores/authStore";
 import { useSchoolScopeStore } from "@/stores/schoolScopeStore";
@@ -291,7 +292,6 @@ function UserCostBreakdown() {
 		staleTime: 2 * 60_000,
 	});
 	const items = (data?.items || []) as { user_id: number; user_name: string; total_cost: number; total_calls: number; purposes: Record<string, { calls: number; cost: number }> }[];
-	const purposeLabels: Record<string, string> = { patient_chat: "患者对话", scoring: "评分", scoring_feedback: "评分反馈", case_generation: "病例生成", case_review: "病例审阅", json: "结构化提取" };
 	if (items.length === 0 && !isLoading) return null;
 	return (
 		<Card>
@@ -320,7 +320,7 @@ function UserCostBreakdown() {
 								<Group gap={6} wrap="wrap">
 									{Object.entries(u.purposes).map(([p, d]) => (
 										<Text key={p} size="xs" c="dimmed" bg="var(--mantine-color-default-hover)" px={6} py={2} style={{ borderRadius: 4 }}>
-											{purposeLabels[p] || p}: {d.calls}次 ¥{d.cost.toFixed(2)}
+											{LLM_PURPOSE_LABELS[p] || p}: {d.calls}次 ¥{d.cost.toFixed(2)}
 										</Text>
 									))}
 								</Group>

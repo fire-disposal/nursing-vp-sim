@@ -246,6 +246,18 @@ jobs:
           fi
           echo "✓ openapi.json is in sync"
 
+  agent-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:agent
+      - run: pnpm run test:agent
+
   # ── Frontend quality (biome + tsc + vitest 全量测试) ────────────────────
   frontend:
     runs-on: ubuntu-latest

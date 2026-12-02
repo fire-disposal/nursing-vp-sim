@@ -65,7 +65,7 @@ async def test_failure_before_output_can_retry(client, status_code):
         yield "complete answer"
 
     client._do_stream = stream
-    chunks = [chunk async for chunk in client.stream([], purpose="patient_chat", max_retries=1)]
+    chunks = [chunk async for chunk in client.stream([], purpose="voice_demo", max_retries=1)]
 
     assert chunks == ["complete answer"]
     assert attempts == 2

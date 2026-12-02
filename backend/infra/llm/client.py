@@ -509,7 +509,7 @@ class LLMClient:
             payload["thinking"] = {"type": "enabled"}
         else:
             # V4-Flash-0731 起 thinking 默认开启：未显式启用时必须显式关闭，
-            # 否则 enable_thinking=False 的用途（patient_chat/emotion…）会静默
+            # 否则 enable_thinking=False 的用途（如 voice_demo）会静默
             # 进入推理模式——延迟、成本、温度语义全部漂移。
             payload["thinking"] = {"type": "disabled"}
         if response_format:

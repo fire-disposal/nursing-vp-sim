@@ -46,7 +46,6 @@ from modules.training.practice import (
     practice_snapshot_entry,
     resolve_practice_target,
 )
-from modules.training.prompt_identity import compute_context_policy_version
 from modules.training.session.state import SceneState
 from modules.training.workflows import (
     WorkflowDefinition,
@@ -382,7 +381,6 @@ def _create_record(
     db.add(record)
     db.flush()
 
-    record.context_policy_version = compute_context_policy_version()
     record.case_snapshot = deepcopy(case_data)
     resolved_features = workflow.resolve_features(
         case_data,
@@ -392,7 +390,7 @@ def _create_record(
         record.case_snapshot,
         overrides=(record.practice_snapshot or {}).get("features"),
     )
-    record.prompt_snapshot = workflow.build_prompt_snapshot()
+    record.prompt_snapshot = workflow.build_prompt_snapshot(case_data)
 
     behavior_cfg = config.get("behavior") or {}
     # 隐藏病例身份：自主盲盒（mode=blind_box）或作业隐藏开关（hide_case_info）
@@ -420,11 +418,6 @@ def _create_record(
     snapshot = record.practice_snapshot or {}
     snapshot["features"] = resolved_features
     record.practice_snapshot = snapshot
-    if app_state is not None and resolved_features.get("patient_initiative"):
-        from modules.training.patient_ai.initiative import update_initiative_timer
-
-        update_initiative_timer(record.id, app_state.initiative_cache, db)
-
     db.commit()
 
     return record, greeting

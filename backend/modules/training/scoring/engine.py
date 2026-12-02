@@ -716,7 +716,7 @@ def _persist_score(result: dict, rubric: dict, record_id: int, db: Session) -> S
         return None
 
     from infra.llm.profile import get_model
-    from modules.training.pipeline.snapshot_compat import read_prompt_snapshot
+    from modules.training.scoring.snapshot_compat import read_prompt_snapshot
 
     snapshot = read_prompt_snapshot(record.prompt_snapshot if record else None)
     practice = (record.practice_snapshot or {}) if record else {}

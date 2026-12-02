@@ -4,7 +4,7 @@ import { accessHeaders } from "@/utils/accessContext";
 
 export const api = axios.create({
 	baseURL: "/api",
-	timeout: 30_000,  // 30s — LLM streaming uses SSE, not axios
+	timeout: 30_000, // 普通请求默认预算；患者回合显式使用更长超时。
 });
 
 let failedQueue: Array<{

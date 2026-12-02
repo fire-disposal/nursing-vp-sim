@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Emotion4DLabel, EmotionState } from "@/stores/trainingStore";
+import type { Emotion4DLabel, EmotionState } from "@/types/emotion";
 import type { PortraitStates } from "@/utils/avatar";
 import type { CharacterSpec, Expression } from "./engine/character";
 import type { MotionProfile } from "./engine/motion";
@@ -8,7 +8,7 @@ import type { MotionProfile } from "./engine/motion";
  * 患者表现层 — 情绪数据 → 表现的分离抽象（技术栈分叉点）。
  *
  * 分层职责：
- *   - 输入契约（本文件）：情绪快照 + 患者身份，来自 trainingStore / SSE，二者正交。
+ *   - 输入契约（本文件）：情绪快照 + 患者身份，由调用方提供，二者正交。
  *   - 策略（presenters/）：每个策略一个模块，同一范式 { kind, build, render }；
  *     build 是纯函数（快照+身份 → 负载或 null），render 只做展示。
  *   - 路由（build.ts）：策略链顺序即优先级，null = 不适用 → 交给下一策略；

@@ -14,10 +14,9 @@
 
 | 键 | owner |
 |---|---|
-| ``exam_results`` / ``quiz_answers`` | Activity command（``tools/service.py`` 的行锁 + revision CAS 内） |
+| ``exam_results`` | Activity command（``tools/service.py`` 的行锁 + revision CAS 内） |
 | ``scene`` | 会话创建写初值（``router/session.py:_create_record``）+ Activity command 写 vitals 增量 |
-| ``message_correction`` | 对话回合修正（``pipeline/middleware/persister.py``） |
-| ``patient_walkout`` / ``terminal`` | 会话终结（``session/finalize.py``） |
+| ``terminal`` | 会话终结（``session/finalize.py``） |
 | ``force_rescore_snapshot`` | 评分重评快照（``scoring/runner.py``） |
 | ``paused_*`` / ``questionnaire_paused_*`` | 计时暂停（``router/session.py``） |
 """
@@ -73,46 +72,6 @@ class SceneState(BaseModel):
     procedure_step: int = 0
 
 
-def format_scene_for_prompt(state: SceneState | None) -> str:
-    """Serialize SceneState into a natural-language block for the LLM prompt."""
-    if state is None:
-        return ""
-
-    parts: list[str] = []
-    env = state.environment
-    pt = state.patient
-    vt = state.vitals
-
-    parts.append(f"环境: {env.type} ({env.time_of_day})")
-    if env.equipment:
-        parts.append(f"设备: {'/'.join(env.equipment)}")
-
-    parts.append(f"患者: {pt.position} / {pt.consciousness}")
-    if pt.visible_symptoms:
-        parts.append(f"可见体征: {'/'.join(pt.visible_symptoms)}")
-
-    vs: list[str] = []
-    if vt.hr is not None:
-        vs.append(f"HR {vt.hr}")
-    if vt.spo2 is not None:
-        vs.append(f"SpO₂ {vt.spo2}%")
-    if vt.bp_sys is not None:
-        vs.append(f"BP {vt.bp_sys}/{vt.bp_dia}")
-    if vt.rr is not None:
-        vs.append(f"RR {vt.rr}")
-    if vt.temp is not None:
-        vs.append(f"T {vt.temp}°C")
-    if vt.pain is not None:
-        vs.append(f"疼痛 {vt.pain}/10")
-    if vs:
-        parts.append("生命体征: " + " | ".join(vs))
-
-    if state.phase:
-        parts.append(f"阶段: {state.phase}")
-
-    return "；".join(parts)
-
-
 #: ``patch`` 参数可以是一份静态键值，也可以是「拿到当前 state 再算出要写的键」的回调
 #: （同一把锁内读-改-写，避免先读后锁的窗口）。
 PatchBuilder = Callable[[dict[str, Any]], Mapping[str, Any]]
@@ -149,7 +108,7 @@ def patch_runtime_state(
         db: 持有事务的 session。
         record_id: ``training_records.id``。
         patch: 要写入的顶层键值；或 ``lambda current: {...}`` 形式的回调（current 为锁内
-            读到的当前 state），用于需要基于现值推导的键（如修正计数）。
+            读到的当前 state），用于需要基于现值推导的键（如临床证据）。
         remove: 要删除的顶层键。
 
     Returns:

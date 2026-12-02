@@ -2,7 +2,7 @@
 
 面向护理学生的虚拟患者练习：与患者交流、获取证据、完成护理任务，再根据具体记录复盘。
 
-当前有问诊训练与临床判断两种实现。两者尚未合并；下一阶段聚焦一个完整训练闭环，取舍见
+病史采集与证据训练共用 Pi 患者核心和一个会话界面，保留不同的病例行为与评价。取舍见
 [2026-12-02 改革决策](docs/practice-reset-20261202.md)。独立通用 QA 已退役。
 
 ## 本地开发
@@ -24,7 +24,8 @@ pnpm db:migrate
 pnpm dev
 ```
 
-后端 `:8000`，前端 `:3000`。启动会按配置 seed 测试账号与病例；`SKIP_SEED=1` 可跳过。
+后端 `:8000`，前端 `:3000`，内部 Pi 服务 `:3001`。`pnpm dev` 一起启动三个进程。
+启动会按配置 seed 测试账号与病例；`SKIP_SEED=1` 可跳过。
 **启动不自动建表或迁移。** 完整环境步骤见 [onboarding](docs/onboarding.md)。
 
 ## 免费自检
@@ -32,6 +33,7 @@ pnpm dev
 ```bash
 pnpm check
 pnpm test:frontend
+pnpm test:agent
 TEST_DB_URL=postgresql://postgres:postgres@localhost:5432/nursing_test pnpm test:backend
 ```
 

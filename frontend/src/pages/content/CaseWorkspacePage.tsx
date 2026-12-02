@@ -1,4 +1,4 @@
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import CaseFormPage from "@/components/admin/cases/CaseForm";
 import NotFound from "@/pages/share/NotFound";
 
@@ -11,7 +11,7 @@ function parseCaseId(raw: string | undefined): number | "new" | "invalid" {
 }
 
 /**
- * 病例工作台路由页：`/admin/cases/new`（新建，`?mode=ai` 直接开 AI 面板）
+ * 病例工作台路由页：`/admin/cases/new`（新建）
  * 与 `/admin/cases/:caseId`（编辑，刷新可恢复）。
  *
  * 病例 id 只从地址栏取：工作台没有"当前选中的病例"这种隐式状态，
@@ -19,7 +19,6 @@ function parseCaseId(raw: string | undefined): number | "new" | "invalid" {
  */
 export default function CaseWorkspacePage() {
 	const { caseId: rawCaseId } = useParams<{ caseId: string }>();
-	const [searchParams] = useSearchParams();
 	const parsed = parseCaseId(rawCaseId);
 
 	if (parsed === "invalid") return <NotFound />;
@@ -28,7 +27,6 @@ export default function CaseWorkspacePage() {
 		<CaseFormPage
 			key={parsed === "new" ? "new" : parsed}
 			caseId={parsed === "new" ? null : parsed}
-			startWithAiPanel={parsed === "new" && searchParams.get("mode") === "ai"}
 		/>
 	);
 }

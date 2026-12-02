@@ -70,13 +70,8 @@ def validate_config():
     if "*" in origins:
         log.warning("CORS_ORIGINS 包含通配符 *, 这可能会导致安全问题")
 
-    if not DEEPSEEK_API_KEY:
-        raise RuntimeError(
-            "DEEPSEEK_API_KEY 未配置。请在 .env 中设置 DeepSeek API 密钥。\n"
-            "如不需要 LLM 功能，请设置 DEEPSEEK_API_KEY=skip 以跳过验证。"
-        )
-    if DEEPSEEK_API_KEY == "skip":
-        log.warning("DEEPSEEK_API_KEY=skip — LLM 调用将全部失败，仅用于纯前端开发")
+    if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "skip":
+        log.info("未启用 DeepSeek 环境变量兜底，模型凭证由管理端 API 档案提供")
     elif not DEEPSEEK_API_KEY.startswith("sk-"):
         raise RuntimeError(f"DEEPSEEK_API_KEY 格式无效: 应以 sk- 开头（当前首字符: {DEEPSEEK_API_KEY[:3]}...）")
 
@@ -96,6 +91,7 @@ LLM_PEAK_MULTIPLIER = float(os.getenv("LLM_PEAK_MULTIPLIER", "2"))
 # DeepSeek API 连接（首次启动种子用，后续通过管理面板管理密钥）
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
 DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+AGENT_RUNTIME_URL = os.getenv("AGENT_RUNTIME_URL", "http://localhost:3001").rstrip("/")
 
 # 运维诊断令牌 — /api/ops/* 和 /api/diagnose 端点的访问密钥
 DIAGNOSE_TOKEN = os.getenv("DIAGNOSE_TOKEN", "")

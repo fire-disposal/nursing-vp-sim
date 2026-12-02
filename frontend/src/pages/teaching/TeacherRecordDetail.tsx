@@ -11,7 +11,6 @@ import type { RawReviewSubmitPayload } from "@/components/record-review/review-p
 import { useToast } from "@/components/Toast";
 import { WIDTH } from "@/config/layout-scale";
 import { useScoringRetry } from "@/hooks/useScoringRetry";
-import type { SessionDetailFields } from "@/engine/training-record-types";
 import { useConfirm } from "@/components/ui/confirm";
 import LoadingSkeleton from "@/components/ui/loading-skeleton";
 import PageHeader from "@/components/ui/page-header";
@@ -157,9 +156,7 @@ export default function TeacherRecordDetail() {
 	const scoreMax = getScoreDenominator(recordScore);
 	const scoreReview = recordScore?.review ?? null;
 	const messages = (record.messages || []) as MessageData[];
-	// 生成类型尚未重生成（nursing_record_submitted_at 为本次新增）：按会话字段视图读取
-	const detail = record as typeof record & SessionDetailFields;
-	const nursingSubmittedAt = detail.nursing_record_submitted_at ?? null;
+	const nursingSubmittedAt = record.nursing_record_submitted_at ?? null;
 
 	const handleToggleExpand = (key: string) => {
 		setExpanded((prev) => ({

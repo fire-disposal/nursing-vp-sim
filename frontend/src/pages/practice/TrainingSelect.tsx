@@ -62,8 +62,7 @@ type TrainingTab = "home" | "self" | "assignments";
 
 const CAP_COLORS: Record<string, string> = {
 	physical_exam: "violet",
-	nursing_record: "blue",
-	quiz: "blue",
+	clinical_judgment: "blue",
 };
 
 function getPatientSummary(ps: CaseBrief["patient_summary"]): { gender?: string; age?: number; chief_complaint?: string } {
@@ -163,7 +162,7 @@ export default function TrainingSelect({ tab = "home" }: { tab?: TrainingTab }) 
 	useEffect(() => {
 		if (tab !== "home") return;
 		void import("@/pages/practice/TrainingEntry");
-		void import("@/components/training/scenes/HistoryTakingScene");
+		void import("@/components/training/scenes/ConversationScene");
 		void queryClient.prefetchQuery({
 			queryKey: queryKeys.cases.list({ difficulty: 0, offset: 0, search: "" }),
 			queryFn: () => getCases({ offset: 0, limit: LIMIT }).then((r) => r.data),

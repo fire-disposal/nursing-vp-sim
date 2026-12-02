@@ -68,6 +68,7 @@ class EnvConfig:
 
     id: int = -1
     label: str = "DeepSeek (env)"
+    provider: str = "deepseek"
     api_key: str = ""
     base_url: str = ""
     status: str = "active"
@@ -87,13 +88,21 @@ class EnvConfig:
 _env_fallback: EnvConfig | None = None
 
 
-def estimate_next_call_cost_cny(purpose: str, model: str | None = None) -> float:
+def estimate_next_call_cost_cny(
+    purpose: str, model: str | None = None, *, price_input: float | None = None, price_output: float | None = None
+) -> float:
     """预调用成本估算 —— 预算闸门用。按用途 ``max_tokens`` 全量输出 + 假定输入规模计费。"""
     from infra.llm.profile import get_llm_config, get_model
     from infra.llm.token_counter import estimate_cost_cny
 
     max_tokens = int(get_llm_config(purpose).get("max_tokens") or 0)
-    return estimate_cost_cny(BUDGET_ASSUMED_PROMPT_TOKENS, max_tokens, model=model or get_model(purpose))
+    return estimate_cost_cny(
+        BUDGET_ASSUMED_PROMPT_TOKENS,
+        max_tokens,
+        model=model or get_model(purpose),
+        price_input=price_input,
+        price_output=price_output,
+    )
 
 
 async def get_env_fallback_state() -> dict:
@@ -163,7 +172,12 @@ class ProfileRouter:
         if blocked_until and now < blocked_until:
             return True
         used = float(getattr(config, "monthly_cost_used", 0) or 0)
-        estimate = estimate_next_call_cost_cny(purpose, getattr(config, "model_override", None))
+        estimate = estimate_next_call_cost_cny(
+            purpose,
+            getattr(config, "model_override", None),
+            price_input=float(getattr(config, "price_input_per_1m", 0) or 0),
+            price_output=float(getattr(config, "price_output_per_1m", 0) or 0),
+        )
         if used + estimate <= limit:
             self._budget_blocked.pop(config.id, None)
             return False
@@ -219,6 +233,9 @@ class ProfileRouter:
             budget_blocked = 0
             unavailable = 0
             for p in sorted_profiles:
+                # 原生多供应商目前服务患者 Agent。旧评分/生成传输只支持 DeepSeek。
+                if purpose != "patient_turn" and (getattr(p, "provider", None) or "deepseek") != "deepseek":
+                    continue
                 if p.status == "active":
                     if self._budget_blocked_now(p, purpose, now):
                         budget_blocked += 1
@@ -273,7 +290,8 @@ class ProfileRouter:
             return cfg
 
         with self._state_lock:
-            self._global_degraded_until = now + timedelta(seconds=GLOBAL_DEGRADED_TTL_SECONDS)
+            if not any(p.status == "active" for p in self._profiles.values()):
+                self._global_degraded_until = now + timedelta(seconds=GLOBAL_DEGRADED_TTL_SECONDS)
         raise RuntimeError(f"purpose={purpose} 无可用密钥")
 
     def get_api_key(self, config) -> str:
@@ -339,7 +357,7 @@ class ProfileRouter:
                         config.degraded_until = now + timedelta(seconds=DEGRADED_TTL_SECONDS)
                         config.degraded_reason = reason or "consecutive_failures"
                 config.call_count_today += 1
-                if success:
+                if total_tokens:
                     config.total_tokens_today += total_tokens or 0
                     config.total_cost_today += self._call_cost_cny(
                         config, prompt_tokens, completion_tokens, model, cache_hit_tokens, now
@@ -384,7 +402,7 @@ class ProfileRouter:
             if profile.status == "active":
                 profile.last_used_at = now
             profile.call_count_today = (profile.call_count_today or 0) + 1
-            if success:
+            if total_tokens:
                 profile.total_tokens_today = (profile.total_tokens_today or 0) + (total_tokens or 0)
                 cost = self._call_cost_cny(config, prompt_tokens, completion_tokens, model, cache_hit_tokens, now)
                 profile.total_cost_today = float(profile.total_cost_today or 0) + cost

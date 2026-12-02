@@ -1,15 +1,15 @@
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@/__tests__/render";
-import { Composer } from "@/components/training/clinical-reasoning/Composer";
+import { Composer } from "@/components/training/conversation/Composer";
 import {
-	type ClinicalSendError,
+	type ConversationSendError,
 	SAFETY_BLOCKED_CODE,
-} from "@/components/training/clinical-reasoning/useClinicalReasoning";
+} from "@/components/training/conversation/useTrainingConversation";
 
 const ORIGINAL = "你先别急，我想先了解一下你现在最难受的是什么。";
 
-function sendError(overrides: Partial<ClinicalSendError> = {}): ClinicalSendError {
+function sendError(overrides: Partial<ConversationSendError> = {}): ConversationSendError {
 	return {
 		message: "这次患者回复未通过安全检查，未加入对话。你的发言已保留，可修改后重新发送。",
 		content: ORIGINAL,

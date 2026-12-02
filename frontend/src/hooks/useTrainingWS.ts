@@ -1,19 +1,6 @@
 /**
- * 训练 WebSocket 单例 — **仅服务端推送**（评分进度 / 心跳）。
- *
- * ┌── HTTP ──── 请求/响应命令：CRUD、登录、拉数据；**工具/活动写操作**
- * │             （`POST /api/training/{id}/tools`，revision 乐观并发 + idem_key 幂等）
- * ├── SSE ───── 请求流式响应：LLM 聊天（`POST /api/chat/{id}/message/stream`）
- * │             （@/api/sse.ts:readSSEStream）—— 聊天的唯一写入 owner
- * └── WS ────── 服务端事件推送；客户端只发心跳 ping，**不承载任何业务命令或状态写入**
- *
- * 边界：状态变更只认 HTTP/SSE 命令；WS 事件只用于
- * 「通知 + 失效查询缓存」（见 @/hooks/useScoringNotifications.ts），不构成第二份业务状态。
- * 每条连接鉴定用户身份后接入 backend PgRealtimeHub（见 backend/modules/training/router/ws.py）。
- *
- * 自愈策略：指数退避 + 抖动，退避耗尽后转入 30s 周期探测（永不放弃）；退避计数只在连接
- * 存活过 10s 后才清零（服务端 101 后立刻关闭时不清零，否则退化成每秒重连）；监听
- * online / visibilitychange 即时重连；4001 刷新失败降级为普通退避；视角或院校切换后换连接。
+ * 训练 WebSocket 仅接收评分/心跳推送，通知与失效查询缓存由订阅者处理。
+ * 消息和工具写入统一走 HTTP；连接不保存第二份训练状态。
  */
 import { useEffect, useRef } from "react";
 import useAuthStore from "@/stores/authStore";

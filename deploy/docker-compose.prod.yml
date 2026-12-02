@@ -46,6 +46,7 @@ services:
       DATABASE_URL: postgresql://nursing:${POSTGRES_PASSWORD}@db:5432/nursing_vp
       CORS_ORIGINS: ${CORS_ORIGINS}
       UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+      AGENT_RUNTIME_URL: http://agent-runtime:3001
     depends_on:
       db:
         condition: service_healthy
@@ -60,6 +61,26 @@ services:
       # 10s 而非 30s：部署脚本只等 Docker 的 healthy 状态，30s 周期会白等一整个 interval。
       interval: 10s
       timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  agent-runtime:
+    image: ${AGENT_RUNTIME_IMAGE:-ghcr.io/fire-disposal/nursing-vp-sim-agent:${IMAGE_VERSION}}
+    container_name: nursing-vp-sim-agent-1
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      AGENT_RUNTIME_HOST: 0.0.0.0
+      AGENT_RUNTIME_PORT: 3001
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
       retries: 3
       start_period: 5s
 

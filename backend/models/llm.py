@@ -23,6 +23,7 @@ class ApiSecret(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     label: Mapped[str] = mapped_column(String(80))
+    provider: Mapped[str] = mapped_column(String(24), default="deepseek", server_default="deepseek")
     api_key: Mapped[str] = mapped_column(Text)
     base_url: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(20), default="active")

@@ -103,16 +103,6 @@ def require_startable(workflow: WorkflowDefinition) -> WorkflowDefinition:
     return workflow
 
 
-def default_workflow() -> WorkflowDefinition:
-    """无记录上下文时使用的老格式默认值。
-
-    只服务没有记录上下文的装配点（如 pipeline 构建的缺省值）——**不**是运行期分派：
-    带记录/带 revision 的路径一律走 :func:`workflow_for_record` / :func:`workflow_for_case_revision`。
-    缺省固定为老格式，与未声明病例的兼容语义一致。
-    """
-    return REGISTRY[DEFAULT_WORKFLOW_ID]
-
-
 def case_is_startable(case: Case) -> bool:
     """该病例（current revision）所属 workflow 是否**可开始训练**——唯一判定 owner。
 

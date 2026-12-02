@@ -15,10 +15,11 @@ import logging
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.gender import normalize_gender  # noqa: F401 — re-export for existing callers
 from core.jsonb import JsonbModel
+from core.patient_roleplay import DEFAULT_ROLEPLAY_INSTRUCTIONS, DEFAULT_THINKING_LEVEL, ThinkingLevel
 from core.time_limits import (
     DEFAULT_TIME_LIMIT_MINUTES,
     MAX_TIME_LIMIT_MINUTES,
@@ -33,6 +34,7 @@ log = logging.getLogger(__name__)
 #: （``modules/cases/validator.LEGACY_FIELDS``）点名 —— 宁可被报告，也不静默丢弃。
 #: 对存量旧值的唯一解释路径是数据迁移 ``e6b2c3d4e5f6``（单向，冻结副本）。
 CASE_METADATA_KEYS: tuple[str, ...] = ("name", "difficulty", "time_limit")
+CLINICAL_CONTENT_FIELDS: tuple[str, ...] = ("scenario", "findings", "initial", "progression", "objectives", "rubric")
 
 
 def strip_case_metadata(data: dict) -> dict:
@@ -80,6 +82,15 @@ class PersonalityConfig(BaseModel):
     patience: Literal["low", "normal", "high"] = "normal"
     mood: Literal["neutral", "low", "irritable", "fearful"] = "neutral"
     compliance: Literal["resistant", "normal", "dependent"] = "normal"
+
+
+class CaseRoleplay(BaseModel):
+    """可编辑的角色扮演段与模型思考力度；独立于病例事实和学生简报。"""
+
+    model_config = _INNER_CFG
+
+    instructions: str = DEFAULT_ROLEPLAY_INSTRUCTIONS
+    thinking_level: ThinkingLevel = DEFAULT_THINKING_LEVEL
 
 
 # ── 临床判断训练（``workflow: "clinical_reasoning"``）病例内容 ─────────────
@@ -135,8 +146,8 @@ class ClinicalScenario(BaseModel):
     model_config = _CLINICAL_CFG
 
     title: str = Field(min_length=1, max_length=120)
-    setting: str = Field(min_length=1, max_length=200)
-    summary: str = Field(min_length=1, max_length=2000)
+    setting: str = Field(default="", max_length=200)
+    summary: str = Field(default="", max_length=2000)
     learner_brief: str = ""
 
 
@@ -223,7 +234,7 @@ class ClinicalMustCommunicate(BaseModel):
 
 
 class ClinicalObjectives(BaseModel):
-    """训练目标三类：发现 / 行动 / 沟通。三类都必须有（发布门禁强制）。"""
+    """可选目标声明；只校验作者实际配置的发现 / 行动 / 沟通项目。"""
 
     model_config = _CLINICAL_CFG
 
@@ -364,8 +375,9 @@ class CaseDataSchema(JsonbModel):
     chief_complaint: str = ""
     opening_line: str = ""
 
-    personality: PersonalityConfig = PersonalityConfig()
+    personality: PersonalityConfig | str = PersonalityConfig()
     communication_style: str = ""
+    roleplay: CaseRoleplay = Field(default_factory=CaseRoleplay)
 
     present_illness: str = ""
     past_history: str = ""
@@ -374,7 +386,7 @@ class CaseDataSchema(JsonbModel):
     family_history: str = ""
     social_history: str = ""
 
-    deep_background: dict[str, str] = {}
+    deep_background: dict[str, str] | str = {}
 
     required_inquiries: list[str] = []
 
@@ -405,6 +417,16 @@ class CaseDataSchema(JsonbModel):
     voice_override: str = ""
 
     example_dialogues: list[dict] = []
+
+    @model_validator(mode="after")
+    def _workflow_consumes_declared_content(self) -> CaseDataSchema:
+        if self.workflow in ("", "history_taking"):
+            unused = sorted(self.model_fields_set.intersection(CLINICAL_CONTENT_FIELDS))
+            if unused:
+                raise ValueError(
+                    f"history_taking 不消费临床判断字段 {', '.join(unused)}；请使用 clinical_reasoning 或移除这些字段"
+                )
+        return self
 
 
 def validate_case_data(data: dict, *, strict: bool = False) -> dict:

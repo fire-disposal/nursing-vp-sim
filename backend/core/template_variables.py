@@ -61,57 +61,6 @@ class FeedbackRetryUserVars(TypedDict):
     partial_json: str
 
 
-# ── Training: Emotion ──
-
-
-class EmotionAnalysisUserVars(TypedDict):
-    nurse_message: str
-    patient_reply: str
-
-
-# ── Training: Initiative ──
-
-
-class InitiativeSystemVars(TypedDict):
-    case_name: str
-    case_context: str
-    mood: str
-    trust: str  # rendered as string from int
-    comfort: str  # rendered as string from int
-    student_msg: str
-    context_tail: str
-
-
-class InitiativeShortSystemVars(TypedDict):
-    case_name: str
-    case_context: str
-    mood: str
-    trust: str
-    comfort: str
-    context_tail: str
-
-
-# ── Training: Patient ──
-
-
-class PatientSystemVars(TypedDict, total=False):
-    patient_info: str
-    scenario: str
-    personality: str
-    communication_style: str
-
-
-class PatientDynamicVars(TypedDict, total=False):
-    chief_complaint: str
-    present_illness: str
-    past_history: str
-    medication_history: str
-    allergy_history: str
-    family_history: str
-    social_history: str
-    deep_background: str
-
-
 # ── Case Generation ──
 
 
@@ -129,9 +78,6 @@ def validate_all_templates() -> list[str]:
     """
     from core.template import validate_template_vars
     from modules.cases.prompts import CASE_GENERATION_CORE, CASE_GENERATION_DERIVATIVE
-    from modules.training.prompts.emotion import EMOTION_ANALYSIS_USER
-    from modules.training.prompts.initiative import INITIATIVE_SYSTEM, INITIATIVE_SYSTEM_SHORT
-    from modules.training.prompts.patient import PATIENT_DYNAMIC, PATIENT_SYSTEM
     from modules.training.prompts.scoring import (
         FEEDBACK_RETRY_USER,
         SCORING_FEEDBACK_SYSTEM,
@@ -152,15 +98,6 @@ def validate_all_templates() -> list[str]:
         ("SCORING_FEEDBACK_USER", SCORING_FEEDBACK_USER, frozenset(ScoringFeedbackUserVars.__annotations__.keys())),
         ("SCORING_RETRY_USER", SCORING_RETRY_USER, frozenset(ScoringRetryUserVars.__annotations__.keys())),
         ("FEEDBACK_RETRY_USER", FEEDBACK_RETRY_USER, frozenset(FeedbackRetryUserVars.__annotations__.keys())),
-        ("EMOTION_ANALYSIS_USER", EMOTION_ANALYSIS_USER, frozenset(EmotionAnalysisUserVars.__annotations__.keys())),
-        ("INITIATIVE_SYSTEM", INITIATIVE_SYSTEM, frozenset(InitiativeSystemVars.__annotations__.keys())),
-        (
-            "INITIATIVE_SYSTEM_SHORT",
-            INITIATIVE_SYSTEM_SHORT,
-            frozenset(InitiativeShortSystemVars.__annotations__.keys()),
-        ),
-        ("PATIENT_SYSTEM", PATIENT_SYSTEM, frozenset(PatientSystemVars.__annotations__.keys())),
-        ("PATIENT_DYNAMIC", PATIENT_DYNAMIC, frozenset(PatientDynamicVars.__annotations__.keys())),
         (
             "CASE_GENERATION_CORE",
             CASE_GENERATION_CORE,

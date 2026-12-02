@@ -6,7 +6,7 @@
  * 不靠贴图——所以也就没有任何 PNG 依赖。
  */
 
-import type { EmotionState } from "@/stores/trainingStore";
+import type { EmotionState } from "@/types/emotion";
 
 export type AgeGroup = "child" | "youth" | "middle" | "elder";
 export type HairStyle = "short" | "bob" | "long";

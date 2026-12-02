@@ -23,7 +23,7 @@ interface Props {
  * 记录「分数状态」的唯一呈现（学生结果页与教师记录页共用）。
  *
  * 三档，动作严格分开、不能合并：
- * - 评分未出终态（pending/processing/未触发）→ 黄色横幅 +「刷新状态」（只读 GET）；
+ * - 评分未出终态（pending/processing）→ 黄色横幅 +「刷新状态」（只读 GET）；
  * - 评分失败（failed）→ 说明原因 +「重新评分」（POST retry-scoring）；
  * - **没走正常评分流程**（discarded/abandoned 训练）→ 灰色说明，无按钮：
  *   这类记录没有可重试的评分，给「重新评分」只会制造必然失败的点击。
@@ -49,6 +49,10 @@ export default function ScoreStatusBanner({
 	onRetry,
 }: Props) {
 	if (record.scoring_status === "completed") return null;
+
+	if (record.status === "completed" && record.scoring_status == null && record.scoring_error) {
+		return <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} />}><Text size="sm">{record.scoring_error}</Text></Alert>;
+	}
 
 	// 没走完正常评分流程：先把「为什么没有分数」说清楚，而不是留一页空白让人猜
 	if (record.status !== "completed") {

@@ -96,30 +96,6 @@ class TestPromptVariableContracts:
         unknown = validate_template_vars(SCORING_USER, allowed)
         assert unknown == [], f"Unknown vars in SCORING_USER: {unknown}"
 
-    def test_emotion_analysis_user_vars(self):
-        from core.template_variables import EmotionAnalysisUserVars
-        from modules.training.prompts.emotion import EMOTION_ANALYSIS_USER
-
-        allowed = frozenset(EmotionAnalysisUserVars.__annotations__.keys())
-        unknown = validate_template_vars(EMOTION_ANALYSIS_USER, allowed)
-        assert unknown == [], f"Unknown vars: {unknown}"
-
-    def test_patient_system_vars(self):
-        from core.template_variables import PatientSystemVars
-        from modules.training.prompts.patient import PATIENT_SYSTEM
-
-        allowed = frozenset(PatientSystemVars.__annotations__.keys())
-        unknown = validate_template_vars(PATIENT_SYSTEM, allowed)
-        assert unknown == [], f"Unknown vars in PATIENT_SYSTEM: {unknown}"
-
-    def test_patient_dynamic_vars(self):
-        from core.template_variables import PatientDynamicVars
-        from modules.training.prompts.patient import PATIENT_DYNAMIC
-
-        allowed = frozenset(PatientDynamicVars.__annotations__.keys())
-        unknown = validate_template_vars(PATIENT_DYNAMIC, allowed)
-        assert unknown == [], f"Unknown vars in PATIENT_DYNAMIC: {unknown}"
-
     def test_generation_vars(self):
         from core.template_variables import CaseGenerationUserVars
         from modules.cases.prompts import CASE_GENERATION_CORE, CASE_GENERATION_DERIVATIVE

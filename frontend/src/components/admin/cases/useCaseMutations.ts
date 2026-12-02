@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	archiveCase,
 	createCase,
 	deleteCase,
-	getCaseRevisions,
 	publishCase,
 	updateCase,
 } from "@/api";
@@ -79,17 +78,6 @@ export function useArchiveCase() {
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.cases.managed.all });
 		},
-	});
-}
-
-/** 版本历史（新→旧）；仅在打开版本面板时拉取。 */
-export function useCaseRevisions(caseId: number | null) {
-	const id = caseId ?? 0;
-	return useQuery({
-		queryKey: queryKeys.cases.managed.revisions(id),
-		queryFn: () => getCaseRevisions(id).then((r) => r.data),
-		enabled: caseId != null,
-		staleTime: 30_000,
 	});
 }
 

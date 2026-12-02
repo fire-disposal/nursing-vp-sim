@@ -1,6 +1,6 @@
 import PatientPresenter from "@/components/training/presentation/PatientPresenter";
 import { buildPatientPresentation } from "@/components/training/presentation/build";
-import type { EmotionState } from "@/stores/trainingStore";
+import type { EmotionState } from "@/types/emotion";
 import type { PhoneCharacter } from "@/engine/phone/characters";
 import type { PhoneEmotionLabel } from "@/engine/phone/types";
 

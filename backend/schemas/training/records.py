@@ -116,12 +116,43 @@ class PatientPublicInfo(BaseModel):
     portrait_states: dict[str, str] | None = None
 
 
-class ClinicalEventItem(BaseModel):
+class ConversationEventItem(BaseModel):
     id: int
     kind: Literal["observe", "act"]
     target_id: str
     label: str
     created_at: datetime
+
+
+class ConversationScenario(BaseModel):
+    title: str = ""
+    setting: str = ""
+    summary: str = ""
+    learner_brief: str = ""
+
+
+class ConversationEvidence(BaseModel):
+    finding_id: str
+    label: str
+    kind: str = "observation"
+    note: str = ""
+    source: str = ""
+    message_id: int | None = None
+
+
+class ConversationAction(BaseModel):
+    id: str
+    label: str
+    kind: Literal["observe", "act"]
+    command: str
+    params: dict[str, str]
+
+
+class ConversationState(BaseModel):
+    scenario: ConversationScenario
+    evidence: list[ConversationEvidence] = Field(default_factory=list)
+    actions: list[ConversationAction] = Field(default_factory=list)
+    revision: int
 
 
 class TrainingRecordDetail(BaseModel):
@@ -141,7 +172,8 @@ class TrainingRecordDetail(BaseModel):
     hide_case_info: bool = False
     messages: list[MessageItem]
     #: 已完成的观察与行动，供会话流按时间回放；不包含未获取的病例证据。
-    clinical_events: list[ClinicalEventItem] = Field(default_factory=list)
+    conversation_events: list[ConversationEventItem] = Field(default_factory=list)
+    conversation: ConversationState | None = None
     score: ScoreItem | None = None
     patient_info: PatientPublicInfo | None = None
     patient_gender: str = ""
@@ -160,7 +192,6 @@ class TrainingRecordDetail(BaseModel):
     terminal_reason: str | None = None
     emotion: dict[str, Any] | None = None
     initiative_count: int = 0
-    message_correction: dict[str, Any] = Field(default_factory=dict)
     scene: dict[str, Any] | None = None
     required_inquiries: list[str] = Field(default_factory=list)
     #: 引导模式的领域提示（教学蓝图 clue 的领域 + 评估意义）——只给"还需弄清什么、为什么"，
