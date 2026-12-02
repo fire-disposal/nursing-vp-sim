@@ -1,7 +1,7 @@
 """CallRecorder — unified logging, metrics, and cost estimation sidecar for LLMClient.
 
 Extracted from client.py to eliminate ~120 lines of duplicated success/failure
-logging across call(), stream(), and call_with_tools().
+logging across call() and stream().
 """
 
 import logging

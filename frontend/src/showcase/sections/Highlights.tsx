@@ -1,4 +1,4 @@
-import { Badge, Box, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
+import { Box, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { useEffect, useRef } from "react";
 import ConversationSnippets from "../components/ConversationSnippets";
 import EmotionMatrix from "../components/EmotionMatrix";
@@ -11,11 +11,6 @@ import VoicePlayback from "../components/VoicePlayback";
 import { HIGHLIGHTS, type Highlight } from "../data";
 import { ensureGsap, prefersReducedMotion } from "../gsap";
 
-const RAG_DOCS = [
-	{ name: "内科护理学", ch: "循环系统疾病病人的护理", match: "92%" },
-	{ name: "健康评估", ch: "胸部体格检查", match: "87%" },
-	{ name: "基础护理学", ch: "护患沟通技巧", match: "74%" },
-];
 
 function visualFor(h: Highlight) {
 	if (h.id === "engine") return <ProcessPipeline />;
@@ -23,74 +18,7 @@ function visualFor(h: Highlight) {
 	if (h.id === "emotion") return <EmotionMatrix />;
 	if (h.id === "scoring") return <ScoreStream />;
 	if (h.id === "voice") return <VoicePlayback />;
-	if (h.id === "rag")
-		return (
-			<Paper withBorder p="lg" pos="relative" style={{ overflow: "hidden" }}>
-				<Group justify="space-between" gap="md" pos="relative" style={{ zIndex: 10 }}>
-					<Stack gap={4}>
-						<Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.3em" }}>
-							知识检索
-						</Text>
-						<Text size="lg" fw={700}>
-							Tool Call · 教材溯源
-						</Text>
-					</Stack>
-					<Badge
-						variant="default"
-						radius="xl"
-						leftSection={<Box w={6} h={6} style={{ borderRadius: "50%", background: "var(--mantine-color-orange-6)" }} />}
-					>
-						RAG
-					</Badge>
-				</Group>
-				<Box
-					p="md"
-					mt="md"
-					pos="relative"
-					style={{
-						zIndex: 10,
-						border: "1px solid var(--mantine-color-default-border)",
-						borderRadius: "var(--mantine-radius-md)",
-						background: "var(--mantine-color-gray-0)",
-					}}
-				>
-					<Text
-						size="xs"
-						c="var(--mantine-primary-color-7)"
-						mb={8}
-						style={{ fontFamily: "var(--mantine-font-family-monospace)" }}
-					>
-						$ browse_chapter "内科护理学"
-					</Text>
-					<Stack gap={8}>
-						{RAG_DOCS.map((doc, i) => (
-							<Group
-								key={i}
-								justify="space-between"
-								px={12}
-								py={10}
-								style={{
-									borderRadius: "var(--mantine-radius-md)",
-									background: "var(--mantine-color-body)",
-								}}
-							>
-								<Box>
-									<Text size="xs" fw={500}>
-										{doc.name}
-									</Text>
-									<Text size="xs" c="dimmed" opacity={0.7}>
-										{doc.ch}
-									</Text>
-								</Box>
-								<Badge variant="light" radius="xl">
-									{doc.match}
-								</Badge>
-							</Group>
-						))}
-					</Stack>
-				</Box>
-			</Paper>
-		);
+
 	return null;
 }
 

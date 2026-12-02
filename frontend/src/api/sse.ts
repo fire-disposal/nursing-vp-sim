@@ -1,12 +1,12 @@
 /**
  * SSE 流式读取器 — 请求级流式响应。
  *
- * SSE 处理"一次请求的流式响应"（LLM 聊天、QA），与 WS 分离。
+ * SSE 处理"一次请求的流式响应"（LLM 聊天），与 WS 分离。
  * 使用 fetch Response.body.getReader（非 EventSource），支持 401 刷新重试。
  *
  * ── 传输边界 ──
  * HTTP  → 请求/响应命令：CRUD、登录、拉数据、**工具/活动写操作**（/training/{id}/tools）
- * SSE   → 请求流式响应：LLM 聊天逐字（聊天的唯一写入 owner）、QA/RAG（本文件）
+ * SSE   → 请求流式响应：LLM 聊天逐字（聊天的唯一写入 owner）（本文件）
  * WS    → 服务端事件推送：评分进度 / 心跳；事件只用于通知 + 失效查询缓存
  *         （@/hooks/useTrainingWS.ts），不承载业务命令与第二份业务状态
  */
@@ -23,7 +23,6 @@ export interface StreamDonePayload {
 	patient_id?: number;
 	corrections_used?: number;
 	corrections_remaining?: number;
-	citations?: Array<{ source: string; section: string }>;
 	/** 会话被服务端终结（目前仅患者中止访谈） */
 	ended?: boolean;
 	end_reason?: string;
@@ -31,7 +30,7 @@ export interface StreamDonePayload {
 
 export interface SSEHandlers {
 	onChunk?: (text: string) => void;
-	onDone?: (id?: number, citations?: Array<{ source: string; section: string }>, payload?: StreamDonePayload) => void;
+	onDone?: (id?: number, payload?: StreamDonePayload) => void;
 	onError?: (msg: string) => void;
 	onEmotionChange?: (data: { trust: number; anxiety: number; irritation: number; cooperation: number; dominant_state?: string }) => void;
 	onInitiativeState?: (data: InitiativeStateData) => void;
@@ -93,7 +92,7 @@ export async function readSSEStream(
 					if (data.initiative_state) { handlers.onInitiativeState?.(data.initiative_state); continue; }
 					if (data.done) {
 						clearIdleTimer();
-						handlers.onDone?.(data.id, data.citations, data as StreamDonePayload);
+						handlers.onDone?.(data.id, data as StreamDonePayload);
 						try { reader.cancel(); } catch { /* ignore */ }
 						return;
 					}

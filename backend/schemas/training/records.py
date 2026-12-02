@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -116,6 +116,14 @@ class PatientPublicInfo(BaseModel):
     portrait_states: dict[str, str] | None = None
 
 
+class ClinicalEventItem(BaseModel):
+    id: int
+    kind: Literal["observe", "act"]
+    target_id: str
+    label: str
+    created_at: datetime
+
+
 class TrainingRecordDetail(BaseModel):
     model_config = _RESP_CFG
     id: int
@@ -132,6 +140,8 @@ class TrainingRecordDetail(BaseModel):
     mode: str = "guided"
     hide_case_info: bool = False
     messages: list[MessageItem]
+    #: 已完成的观察与行动，供会话流按时间回放；不包含未获取的病例证据。
+    clinical_events: list[ClinicalEventItem] = Field(default_factory=list)
     score: ScoreItem | None = None
     patient_info: PatientPublicInfo | None = None
     patient_gender: str = ""

@@ -2,7 +2,7 @@
 
 产物 ``backend/data/tokenizer/tokenizer.json`` 取自官方
 ``https://cdn.deepseek.com/api-docs/deepseek_v4_tokenizer.zip``（未改动的 ``tokenizer.json``，
-6.1 MB），随 ``backend/data/`` 入库 —— 与 ``data/textbooks`` 同一约定。
+6.1 MB），随 ``backend/data/`` 入库，运行时不下载。
 
 **为何入库而非构建期下载**：该 zip 没有版本号、没有校验和，构建期拉取等于让每次镜像构建
 跟随上游漂移，token 口径也随之不可复现；而 tokenizer 必须与模型版本一一对应，精确字节

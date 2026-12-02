@@ -47,14 +47,6 @@ PROFILES: dict[str, LLMProfile] = {
         response_format={"type": "json_object"},
         semaphore=200,
     ),
-    "qa": LLMProfile(
-        model="deepseek-v4-flash",
-        timeout=30,
-        max_tokens=1024,
-        temperature=0.7,
-        max_retries=2,
-        semaphore=500,
-    ),
     "expert_consult": LLMProfile(
         model="deepseek-v4-flash",
         timeout=60,
@@ -130,7 +122,7 @@ _DEFAULT = LLMProfile(
 
 
 def get_llm_config(purpose: str) -> dict:
-    """Return a dict of kwargs for LLMClient.call() / call_json() / call_with_tools().
+    """Return a dict of kwargs for LLMClient.call() / call_json().
 
     Includes only parameters accepted by those methods: timeout, max_tokens,
     temperature, max_retries, response_format.

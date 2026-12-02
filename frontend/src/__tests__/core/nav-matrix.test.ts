@@ -14,7 +14,7 @@ import { PERMISSION_KEYS } from "@/config/permissions.gen";
  */
 const ROLE_PERMISSIONS: Record<string, string[]> = {
 	// 平台账号 = 全部权限（由 PERMISSION_KEYS 派生，代码不再手抄）
-	student: ["training_access", "qa_access"],
+	student: ["training_access"],
 	teacher: [
 		"grade_class_manage",
 		"case_manage",
@@ -50,9 +50,9 @@ function visibleLabels(permissions: string[], isPlatform = false): string[] {
 const ALL_PERMISSIONS: string[] = [...PERMISSION_KEYS];
 
 describe("角色导航矩阵", () => {
-	it("学生：训练 / 病例 / 作业 / 记录 / 电话 / 问答 / 我的", () => {
+	it("学生：训练 / 病例 / 作业 / 记录 / 电话 / 我的", () => {
 		expect(visibleLabels(ROLE_PERMISSIONS.student)).toEqual(
-			["我的", "问答", "记录", "电话", "训练", "病例", "作业"].sort(),
+			["我的", "记录", "电话", "训练", "病例", "作业"].sort(),
 		);
 	});
 

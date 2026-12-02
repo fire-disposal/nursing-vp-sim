@@ -6,7 +6,7 @@
 | 文件 | 内容 |
 |---|---|
 | [onboarding.md](onboarding.md) | 环境搭建、提交格式、测试、发版流程 |
-| [architecture.md](architecture.md) | 技术栈、目录边界、浏览器下限 |
+| [architecture.md](architecture.md) | 单体、状态所有权与浏览器下限的取舍 |
 | [database.md](database.md) | 迁移规则（`ddl/` 与 `data/` 目录约定）、备份 |
 | [llm.md](llm.md) | 模型档位与用途映射、成本与降级口径 |
 | [operations.md](operations.md) | 部署、备份、监控、应急预案 |
@@ -15,7 +15,7 @@
 | [ops/](ops/) | 排障与运维速查：诊断契约、院校隔离、前端 UI 约定、语音/LLM 排障、事故复盘 |
 | [ops/voice-experience.md](ops/voice-experience.md) | 火山 ASR/TTS 开通、成本、VAD 设备降级与服务器容量约束 |
 | [ops/notification-channels.md](ops/notification-channels.md) | 通知渠道分工（状态条 / 内联 / toast / 通知中心 / 弹窗）与严重度词表 |
-| [ops/training-core-observation-20261107.md](ops/training-core-observation-20261107.md) | 训练区现状观察与待验证改善假设（历史快照，非运行期契约） |
+| [practice-reset-20261202.md](practice-reset-20261202.md) | QA 退役、训练收敛、pi 与可操作内容的取舍和下一步实验 |
 | [calibration/](calibration/) | 判例与校准资产（研究用） |
 | [CHANGELOG.md](CHANGELOG.md) | 历史 |
 

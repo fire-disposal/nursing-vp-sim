@@ -41,7 +41,7 @@ from models import AuditLog, School, User, UserSchoolPersona
 
 # ── 预设快照 ────────────────────────────────────────────────────────────────
 
-_STUDENT = {"training_access", "qa_access"}
+_STUDENT = {"training_access"}
 _TEACHER = {
     "grade_class_manage",
     "case_manage",

@@ -120,14 +120,6 @@ class TestPromptVariableContracts:
         unknown = validate_template_vars(PATIENT_DYNAMIC, allowed)
         assert unknown == [], f"Unknown vars in PATIENT_DYNAMIC: {unknown}"
 
-    def test_qa_system_vars(self):
-        from core.template_variables import QASystemVars
-        from modules.qa.prompts import QA_SYSTEM
-
-        allowed = frozenset(QASystemVars.__annotations__.keys())
-        unknown = validate_template_vars(QA_SYSTEM, allowed)
-        assert unknown == [], f"Unknown vars in QA_SYSTEM: {unknown}"
-
     def test_generation_vars(self):
         from core.template_variables import CaseGenerationUserVars
         from modules.cases.prompts import CASE_GENERATION_CORE, CASE_GENERATION_DERIVATIVE

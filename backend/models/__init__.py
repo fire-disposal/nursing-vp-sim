@@ -39,7 +39,6 @@ from models.job import (
 )
 from models.llm import ApiSecret, LLMCallLog
 from models.notification import Notification, SystemNotification
-from models.qa import QARecord, QASession
 from models.questionnaire import (
     CaseQuestionnaire,
     QuestionnaireAnswer,
@@ -111,8 +110,6 @@ __all__ = [
     "Message",
     "Notification",
     "NursingRecord",
-    "QARecord",
-    "QASession",
     "QuestionnaireAnswer",
     "QuestionnaireQuestion",
     "QuestionnaireResponse",

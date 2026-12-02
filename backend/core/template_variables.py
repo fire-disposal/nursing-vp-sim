@@ -112,14 +112,6 @@ class PatientDynamicVars(TypedDict, total=False):
     deep_background: str
 
 
-# ── QA ──
-
-
-class QASystemVars(TypedDict):
-    user_name: str
-    user_role: str
-
-
 # ── Case Generation ──
 
 
@@ -137,7 +129,6 @@ def validate_all_templates() -> list[str]:
     """
     from core.template import validate_template_vars
     from modules.cases.prompts import CASE_GENERATION_CORE, CASE_GENERATION_DERIVATIVE
-    from modules.qa.prompts import QA_SYSTEM
     from modules.training.prompts.emotion import EMOTION_ANALYSIS_USER
     from modules.training.prompts.initiative import INITIATIVE_SYSTEM, INITIATIVE_SYSTEM_SHORT
     from modules.training.prompts.patient import PATIENT_DYNAMIC, PATIENT_SYSTEM
@@ -170,7 +161,6 @@ def validate_all_templates() -> list[str]:
         ),
         ("PATIENT_SYSTEM", PATIENT_SYSTEM, frozenset(PatientSystemVars.__annotations__.keys())),
         ("PATIENT_DYNAMIC", PATIENT_DYNAMIC, frozenset(PatientDynamicVars.__annotations__.keys())),
-        ("QA_SYSTEM", QA_SYSTEM, frozenset(QASystemVars.__annotations__.keys())),
         (
             "CASE_GENERATION_CORE",
             CASE_GENERATION_CORE,

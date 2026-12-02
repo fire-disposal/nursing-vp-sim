@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-	callClinicalJudgment,
 	CLINICAL_JUDGMENT_CMD,
-	loadClinicalJudgment,
-	sendClinicalMessage,
 	type ClinicalChatReply,
 	type ClinicalJudgmentCmd,
 	type ClinicalJudgmentState,
+	callClinicalJudgment,
+	loadClinicalJudgment,
+	sendClinicalMessage,
 } from "@/api/clinical-reasoning";
 import { getApiErrorMessage } from "@/utils/error";
 
@@ -198,6 +198,13 @@ export function useClinicalReasoning(
 
 	const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 	const [actionError, setActionError] = useState<ClinicalActionError | null>(null);
+	const acceptState = useCallback((next: ClinicalJudgmentState) => {
+		// 后台刷新和幂等回放可能晚于新动作返回，旧快照不能清掉已获得的证据。
+		if (next.revision < (revisionRef.current ?? -1)) return false;
+		revisionRef.current = next.revision;
+		setState(next);
+		return true;
+	}, []);
 
 	useEffect(() => {
 		disposedRef.current = false;
@@ -217,8 +224,7 @@ export function useClinicalReasoning(
 				if (!call.response.ok) throw new Error(call.response.error || "无法读取训练状态");
 				if (!call.state) throw new Error("服务端返回的训练状态不完整");
 				if (disposedRef.current) return;
-				revisionRef.current = call.state.revision;
-				setState(call.state);
+				acceptState(call.state);
 				setLoadError(null);
 				setRefreshError(null);
 			} catch (err) {
@@ -230,7 +236,7 @@ export function useClinicalReasoning(
 				if (!disposedRef.current && mode === "initial") setLoading(false);
 			}
 		},
-		[recordId],
+		[acceptState, recordId],
 	);
 
 	useEffect(() => {
@@ -372,20 +378,23 @@ export function useClinicalReasoning(
 			for (let attempt = 0; attempt < 2; attempt += 1) {
 				try {
 					const call = await callClinicalJudgment(recordId, cmd, params, idemKey, revision);
-					revisionRef.current = call.response.revision;
 					if (!call.response.ok) {
 						throw new Error(call.response.error || "服务端拒绝了这次操作，请重试");
 					}
 					if (!call.state) throw new Error("服务端返回的状态不完整，请重试");
 					if (disposedRef.current) return;
-					setState(call.state);
+					// 写指令的 state 带更新前的游标，response.revision 才是提交后的游标。
+					// 先比较快照，再前移游标，否则正常 N / N+1 响应也会被误当作旧状态。
+					const accepted = acceptState(call.state);
+					revisionRef.current = Math.max(revisionRef.current ?? -1, call.response.revision);
 					setActionError(null);
 					setRefreshError(null);
 					onRecordChanged?.();
+					if (!accepted) await load("refresh");
 					return;
 				} catch (err) {
 					const current = conflictRevisionOf(err);
-					if (current !== null) revisionRef.current = current;
+					if (current !== null) revisionRef.current = Math.max(revisionRef.current ?? -1, current);
 					if (current === null || attempt === 1) {
 						if (disposedRef.current) return;
 						setActionError({
@@ -396,11 +405,11 @@ export function useClinicalReasoning(
 						});
 						return;
 					}
-					revision = current;
+					revision = revisionRef.current;
 				}
 			}
 		},
-		[onRecordChanged, recordId],
+		[acceptState, load, onRecordChanged, recordId],
 	);
 
 	/** 入队：一次只跑一个动作，revision 因此严格递增。 */

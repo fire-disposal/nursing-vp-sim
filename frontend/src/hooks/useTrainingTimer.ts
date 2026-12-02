@@ -31,9 +31,7 @@ export function useTrainingTimer({
 	// 服务端值变化（重新进入/恢复）时重置本地递减
 	useEffect(() => {
 		setRemaining(initialRemainingSeconds);
-		timeUpRef.current = false;
-		warned5Ref.current = false;
-		warned2Ref.current = false;
+		// 轮询校准只更新时间；提醒与到期通知在这次训练中各触发一次。
 	}, [initialRemainingSeconds]);
 
 	useEffect(() => {

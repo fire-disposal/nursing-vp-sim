@@ -58,10 +58,6 @@ export const queryKeys = {
 		) => ["admin", "cost", "export", startDate, endDate, service, granularity, format] as const,
 		users: ["admin", "cost", "users"] as const,
 	},
-	qa: {
-		all: ["qa"] as const,
-		sessions: () => [...queryKeys.qa.all, "sessions"] as const,
-	},
 	stats: {
 		all: ["stats"] as const,
 		/** 趋势窗口就是 `date_from`（undefined = 不限）；后端不再有"周期"概念。 */

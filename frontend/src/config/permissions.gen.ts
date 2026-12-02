@@ -10,7 +10,6 @@ export const PERMISSION_KEYS = [
   "training_access",
   "score_review",
   "stats_view",
-  "qa_access",
   "llm_monitor",
   "api_manage",
   "assignment_manage",
@@ -60,10 +59,6 @@ export const PERMISSION_DEFS: PermissionDef[] = [
   {
     "key": "stats_view",
     "label": "数据统计"
-  },
-  {
-    "key": "qa_access",
-    "label": "护理问答"
   },
   {
     "key": "llm_monitor",

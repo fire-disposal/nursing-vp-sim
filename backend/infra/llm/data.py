@@ -70,9 +70,11 @@ class LLMDataService:
                     db_p.monthly_cost_used = data["monthly_cost_used"]
                 if data.get("last_used_at"):
                     db_p.last_used_at = data["last_used_at"]
-                if data.get("degraded_reason") is not None:
+                if "consecutive_failures" in data:
+                    db_p.consecutive_failures = data["consecutive_failures"]
+                if "degraded_reason" in data:
                     db_p.degraded_reason = data["degraded_reason"]
-                if data.get("degraded_until") is not None:
+                if "degraded_until" in data:
                     db_p.degraded_until = data["degraded_until"]
                 if data.get("status") is not None:
                     db_p.status = data["status"]

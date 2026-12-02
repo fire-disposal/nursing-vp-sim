@@ -4,7 +4,6 @@
 //   AudioLines→IconVolume, BookOpenCheck→IconBook2
 import {
 	IconActivity,
-	IconBook2,
 	IconBox,
 	IconHeartbeat,
 	IconMessages,
@@ -101,20 +100,6 @@ export const HIGHLIGHTS: Highlight[] = [
 		],
 		layout: "split",
 		screenshot: { width: 1440, height: 900, label: "1440×900（评分页）" },
-	},
-	{
-		id: "rag",
-		icon: IconBook2,
-		title: "教材知识库 RAG",
-		body: "关键词 / IDF 加权检索 + 层级章节浏览，引用出处可溯源回教材原文。",
-		points: [
-			"章节浏览作为 LLM Tool Call 暴露，模型可主动翻阅教材",
-			"引用附带教材原文链接，可一键跳转验证出处",
-			"覆盖《内科护理学》《健康评估》等核心教材章节",
-			"支持按章节层级逐级下钻，精准定位知识点",
-			"原生 Markdown 格式适配，易于快速扩展与定制知识库",
-		],
-		layout: "split-reverse",
 	},
 ];
 

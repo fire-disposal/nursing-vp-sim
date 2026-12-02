@@ -13,7 +13,7 @@
 * ``act`` —— ``{objective_id}``：完成 ``objectives.must_act`` 里的一个行动目标。
   ``must_notice`` 由证据观察自然达成，``must_communicate`` 由对话回合达成，
   动作命令不能冒充它们。行动的 ``requires_findings`` 是**前置证据**：还没观察到的
-  前置证据会让该命令被拒（``ValidationError`` 列出缺失证据的可读名），且不写
+  前置证据会让该命令被拒（``ValidationError`` 列出尚需完成的评估操作），且不写
   ``completed_objectives`` —— 否则学生可以零证据连点拿分。前置证据齐全时行为不变。
 
 幂等：重复 observe 同一条证据、重复 act 同一个目标都返回同一份最新状态（不重复追加）。
@@ -153,14 +153,14 @@ class ClinicalJudgmentHandler(ToolHandler):
         if objective_id not in must_act:
             raise ValidationError(detail=f"不是可执行的行动目标: {objective_id}")
 
-        # 前置证据：没先拿到证据就能"点完成"的行动等于零证据得分。拒绝时点名缺哪几条
-        # （用 findings[].label，学生看到的临床表述），且**不写** completed_objectives。
+        # 前置证据：没先拿到证据就能"点完成"的行动等于零证据得分。拒绝时提示获取操作，
+        # 不提前披露未观察的结果，且**不写** completed_objectives。
         missing = missing_required_findings(
             case_data, must_act[objective_id], observed_ids(read_state(ctx.record.runtime_state))
         )
         if missing:
             label = must_act[objective_id].get("label") or objective_id
-            raise ValidationError(detail=f"缺少前置评估结果，暂时无法完成「{label}」：{'；'.join(missing)}")
+            raise ValidationError(detail=f"请先完成前置评估，再执行「{label}」：{'；'.join(missing)}")
 
         completed = set(read_state(ctx.record.runtime_state)["completed_objectives"])
         already = objective_id in completed

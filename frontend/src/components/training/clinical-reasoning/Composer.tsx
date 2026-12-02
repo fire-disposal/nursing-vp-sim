@@ -3,18 +3,7 @@ import { IconAlertTriangle, IconArrowUp, IconPencil } from "@tabler/icons-react"
 import { useState } from "react";
 import { type ClinicalSendError, SAFETY_BLOCKED_CODE } from "./useClinicalReasoning";
 
-/**
- * 输入带：床旁操作的主入口（对话是本工作区的主操作，不是中间一块等宽空白）。
- *
- * 非流式语义体现在文案而不是假打字动画：发送中 → 输入禁用 + 明确的"患者正在回应"，
- * 回执到达后气泡才出现（气泡本身在 `PatientStage` 的实录里）。
- *
- * 失败分三种（前两种与状态机的 `retryMode` 一一对应），文案必须说清接下来会发生什么：
- * - 结果未知（网络）：沿用同一轮，若服务器已保存会直接取回那次回复；
- * - 服务端明确失败：这一轮已落库为失败回合，重试是新的一轮；
- * - 安全拦截（`chat.safety_blocked`）：患者这句没有入库，原样重发只会再被拦一次 ——
- *   主操作是把**原话填回草稿**让学生改写，不提供"重试"。
- */
+/** 输入与失败恢复共用同一位置，重试继续遵循原回合语义。 */
 export function Composer({
 	sending,
 	sendError,
@@ -50,7 +39,6 @@ export function Composer({
 	return (
 		<Box
 			className="cr-compose"
-			style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
 		>
 			{sendError && (
 				<Box className="cr-notice" data-tone="danger" role="alert">
@@ -59,7 +47,7 @@ export function Composer({
 						<Text size="xs" fw={600} style={{ wordBreak: "break-word" }}>
 							{sendError.message}
 						</Text>
-						<Text size="xs" c="var(--ns-ink-dim)" lh={1.5}>
+						<Text size="xs" c="dimmed" lh={1.5}>
 							{safetyBlocked
 								? "这句话已保留。原样重发会再次被拦下，请改一改再发。"
 								: sendError.retryMode === "unknown"
@@ -93,7 +81,7 @@ export function Composer({
 					</Stack>
 				</Box>
 			)}
-			<Group gap={8} p="sm" align="flex-end" wrap="nowrap">
+			<Group gap={8} py="xs" align="flex-end" wrap="nowrap">
 				<Textarea
 					value={draft}
 					onChange={(event) => setDraft(event.currentTarget.value)}
@@ -111,7 +99,6 @@ export function Composer({
 					minRows={1}
 					maxRows={4}
 					disabled={sending || locked}
-					styles={{ input: { borderColor: "var(--ns-line)" } }}
 					style={{ flex: 1 }}
 				/>
 				<Button

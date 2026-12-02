@@ -164,17 +164,6 @@ async def _re_enqueue_pending_scoring(app: FastAPI) -> None:
         db.close()
 
 
-def _warm_knowledge_base() -> None:
-    """Warm the in-memory textbook chapter index for QA tool calls."""
-    try:
-        from modules.qa.knowledge_base.chapter_index import _ensure_index
-
-        _ensure_index()
-        log.info("Knowledge chapter index: ready")
-    except Exception:
-        log.exception("Chapter index warming failed (non-fatal)")
-
-
 def _validate_prompt_templates(logger) -> None:
     """Check all prompt templates against their TypedDict contracts at startup.
 
@@ -218,8 +207,6 @@ async def lifespan(app: FastAPI):
         log.info("Seeds: complete")
     _recover_stuck_scoring_records()
     log.info("Scoring recovery: done")
-
-    _warm_knowledge_base()
 
     from core.rate_limits import PgRateLimiter
 
@@ -354,8 +341,7 @@ async def _request_timeout(request: Request, call_next):
 async def _request_id(request: Request, call_next):
     """给每个请求一个 request_id：审计行与 access 日志据此双向关联。
 
-    此前 `modules/qa/router/endpoints.py` 已有读取 `request.state.request_id` 的代码，
-    但全仓没有赋值点 → 恒为 None（死读取）。客户端可传 X-Request-ID 做端到端串联。
+    客户端可传 X-Request-ID 做端到端串联。
     """
     rid = (request.headers.get("X-Request-ID") or "").strip()[:64] or uuid4().hex
     request.state.request_id = rid
@@ -383,7 +369,6 @@ from modules.assignments import student_router as _assignments_student
 from modules.auth.router import router as _auth
 from modules.cases.router import router as _cases
 from modules.feedback.router import router as _feedback
-from modules.qa import router as _qa
 from modules.questionnaires.router import router as _questionnaires
 from modules.scoreboard import router as _scoreboard
 from modules.training.router import router as _training
@@ -406,7 +391,6 @@ for r in (
     _diagnostics,
     _exports,
     _feedback,
-    _qa,
     _questionnaires,
     _rubrics,
     _schools_public,

@@ -86,7 +86,7 @@ const OBJECTIVE_GROUPS = [
 	{ key: "must_communicate", label: "必须沟通", hint: "必须出现的关键沟通内容" },
 ];
 
-/** 病史与背景（V2 上下文使用完整人物背景；``communication_style`` 由 PersonalitySection 维护）。 */
+/** 病史与背景（患者上下文使用完整人物背景；``communication_style`` 由 PersonalitySection 维护）。 */
 const HISTORY_FIELDS = [
 	{ key: "opening_line", label: "开场白", placeholder: "患者进入场景时说的第一句话", multiline: false },
 	{ key: "present_illness", label: "现病史", placeholder: "本次不适的发生、演变与伴随症状", multiline: true },
@@ -425,7 +425,7 @@ export default function ClinicalReasoningEditor({ state, dispatch, disabled }: P
 						<Paper withBorder p="md">
 							<Text size="sm" fw={600} mb="xs">病史与背景</Text>
 							<Text size="xs" c="dimmed" mb="md">
-								V2 上下文使用完整人物背景：患者在对话里能说出的信息在这里声明，学生提问时会按这些内容作答。
+								患者上下文使用完整人物背景：患者在对话里能说出的信息在这里声明，学生提问时会按这些内容作答。
 							</Text>
 							<Stack gap="sm">
 								{HISTORY_FIELDS.map(({ key, label, placeholder, multiline }) => (

@@ -221,7 +221,7 @@ CLINICAL_REASONING = WorkflowDefinition(
     artifact_kinds=(),
     completion=CompletionPolicy(required_artifacts=()),
     scoring_profile="clinical_reasoning.base",
-    ui={"workspace": "clinical_reasoning", "primary_surface": "evidence"},
+    ui={"workspace": "clinical_reasoning", "primary_surface": "conversation"},
     note_sources=[],
     prompts=PromptCollection(),
     rubric={},

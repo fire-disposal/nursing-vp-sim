@@ -298,29 +298,23 @@ def _required_findings(item: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(v.strip() for v in raw if isinstance(v, str) and v.strip()))
 
 
-def _finding_label(finding: Mapping[str, Any] | None, fid: str) -> str:
-    """缺失证据的可读名 —— 用 ``findings[].label``（学生已见过的临床表述）。
-
-    证据目录里查不到这个 id 时（病例内容损坏）回落到 id 本身：宁可显示生 key，
-    也不把缺口静默吞成"无需证据"。
-    """
+def _required_finding_action(finding: Mapping[str, Any] | None) -> str:
+    """尚未获取的前置证据只提示获取操作，不披露 ``label`` / ``note`` 中的结果。"""
     if isinstance(finding, Mapping):
-        label = str(finding.get("label") or "").strip()
-        if label:
-            return label
-    return fid
+        return _label_hint(finding, obtainable_via(finding))
+    return "获取前置评估信息"
 
 
 def missing_required_findings(
     case_data: Mapping[str, Any] | None, item: Mapping[str, Any], observed: set[str]
 ) -> list[str]:
-    """该行动**尚未满足**的前置证据 label（空 = 门已开）。
+    """该行动**尚未满足**的前置评估操作名（空 = 门已开）。
 
     与公有投影的 ``missing_findings`` 同源：前端置灰的理由和 ``act`` 拒绝的理由
     必须是同一份清单，否则学生看到按钮可点、点了却报"缺证据"。
     """
     index = findings_index(case_data)
-    return [_finding_label(index.get(fid), fid) for fid in _required_findings(item) if fid not in observed]
+    return [_required_finding_action(index.get(fid)) for fid in _required_findings(item) if fid not in observed]
 
 
 def _objectives_view(case_data: Mapping[str, Any] | None, state: Mapping[str, Any]) -> dict[str, Any]:

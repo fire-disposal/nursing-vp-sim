@@ -271,9 +271,11 @@ def test_act_without_required_evidence_is_rejected_and_writes_nothing(case_data,
         asyncio.run(HANDLER.handle("act", {"objective_id": "a.nebulizer"}, ctx))
 
     detail = str(exc.value.detail)
-    # 缺的两条证据都以可读 label 点名（不是裸 id）
-    assert "SpO2 89%（室内空气）" in detail
-    assert "双肺弥漫哮鸣音" in detail
+    # 只提示如何获取缺失证据，不能把未测量、未听诊的结果提前告诉学生。
+    assert "指夹式血氧饱和度测量" in detail
+    assert "听诊双肺" in detail
+    assert "89%" not in detail
+    assert "双肺弥漫哮鸣音" not in detail
 
     db.refresh(record)
     assert read_state(record.runtime_state)["completed_objectives"] == []
@@ -294,8 +296,9 @@ def test_act_after_required_evidence_is_observed(case_data, pg_session, make_rec
     asyncio.run(HANDLER.handle("observe", {"finding_id": "f.spo2"}, ctx))
     with pytest.raises(ValidationError) as exc:
         asyncio.run(HANDLER.handle("act", {"objective_id": "a.nebulizer"}, ctx))
-    assert "双肺弥漫哮鸣音" in str(exc.value.detail)
-    assert "SpO2 89%（室内空气）" not in str(exc.value.detail)
+    assert "听诊双肺" in str(exc.value.detail)
+    assert "指夹式血氧饱和度测量" not in str(exc.value.detail)
+    assert "双肺弥漫哮鸣音" not in str(exc.value.detail)
 
     asyncio.run(HANDLER.handle("observe", {"finding_id": "f.auscultation"}, ctx))
     ok = asyncio.run(HANDLER.handle("act", {"objective_id": "a.nebulizer"}, ctx))
@@ -341,16 +344,16 @@ def test_publish_gate_rejects_unreachable_requires_findings(case_data):
 
 
 def test_projection_reports_available_and_missing_evidence(case_data):
-    """前端可读缺失证据 label：未观察时 available=False 且带可读 missing_findings。"""
+    """未观察时 available=False，missing_findings 只提示评估操作，不披露结果。"""
     state = seed_state(case_data, None)
     public = public_state_for(case_data, {STATE_KEY: state}, revision=0)
     by_id = {item["id"]: item for item in public["objectives"]["must_act"]}
 
     assert by_id["a.oxygen"]["available"] is False
-    assert by_id["a.oxygen"]["missing_findings"] == ["SpO2 89%（室内空气）"]
+    assert by_id["a.oxygen"]["missing_findings"] == ["指夹式血氧饱和度测量"]
     assert by_id["a.nebulizer"]["missing_findings"] == [
-        "SpO2 89%（室内空气）",
-        "双肺弥漫哮鸣音，呼气相延长，呼气末几乎听不到呼吸音",
+        "指夹式血氧饱和度测量",
+        "听诊双肺",
     ]
     # 无需前置证据的行动始终可执行
     assert by_id["a.position"]["available"] is True
@@ -363,6 +366,25 @@ def test_projection_reports_available_and_missing_evidence(case_data):
     by_id = {item["id"]: item for item in public["objectives"]["must_act"]}
     assert by_id["a.oxygen"]["available"] is True
     assert by_id["a.nebulizer"]["missing_findings"] == []
+
+
+def test_hidden_required_findings_never_leak_through_load_or_rejected_act(case_data, pg_session, make_record):
+    """开场投影与行动拒绝使用同一公开边界：未测血氧时只能提示测量操作。"""
+    import asyncio
+
+    from core.exceptions import ValidationError
+
+    ctx = _ctx(case_data, pg_session, make_record(runtime_state={}))
+    initial = asyncio.run(HANDLER.handle("load", {}, ctx))
+    with pytest.raises(ValidationError) as exc:
+        asyncio.run(HANDLER.handle("act", {"objective_id": "a.oxygen"}, ctx))
+
+    finding = findings_index(case_data)["f.spo2"]
+    for public_text in (json.dumps(initial.data, ensure_ascii=False), str(exc.value.detail)):
+        assert "指夹式血氧饱和度测量" in public_text
+        assert "89%" not in public_text
+        assert finding["label"] not in public_text
+        assert finding["note"] not in public_text
 
 
 def test_code_requires_findings_exist_in_case(case_data):
@@ -598,40 +620,25 @@ def test_patient_prompt_separates_stable_persona_from_observed_actions(case_data
     assert updated[-1]["content"].startswith("护士的发言或动作：")
 
 
-def _ctx_with_turns(case_data: dict, *, patient_turns: int, state: dict | None = None) -> SimpleNamespace:
-    messages = [SimpleNamespace(role="student", content="说一下哪里不舒服？")]
-    for _ in range(patient_turns):
-        messages.append(SimpleNamespace(role="patient", content="喘……说不了整句"))
-        messages.append(SimpleNamespace(role="student", content="还有别的吗？"))
-    return SimpleNamespace(
+def test_long_conversation_does_not_invent_asthma_progression():
+    """非呼吸系统病例聊到第六轮，也不能凭空注入样例里的喘息加重。"""
+    case_data = {
+        "patient_info": {"name": "王女士", "age": 40, "gender": "女"},
+        "scenario": {"setting": "社区随访"},
+        "present_illness": "最近睡眠欠佳，来咨询作息调整。",
+    }
+    ctx = SimpleNamespace(
         case_data=case_data,
-        record=SimpleNamespace(runtime_state={STATE_KEY: state} if state else {}),
-        messages=messages,
-        student_input="现在给你吸氧。",
+        record=SimpleNamespace(runtime_state={}),
+        messages=[],
+        student_input="平时几点睡觉？",
     )
-
-
-def test_patient_escalates_when_no_grounded_action_happened(case_data):
-    """连续问诊但没有任何有依据的处置 → 患者按回合数确定性加重。"""
-    early = build_turn_messages(_ctx_with_turns(case_data, patient_turns=2))
-    assert "你的身体正在变化" not in early[-2]["content"]
-
-    mild = build_turn_messages(_ctx_with_turns(case_data, patient_turns=3))
-    assert "你的身体正在变化" in mild[-2]["content"]
-    assert "更难受" in mild[-2]["content"]
-
-    severe = build_turn_messages(_ctx_with_turns(case_data, patient_turns=6))
-    assert "明显撑不住" in severe[-2]["content"]
-
-
-def test_patient_escalation_stops_after_grounded_action(case_data):
-    """完成一次需要前置证据的处置后不再加重；只做无依据的照护动作不算处置。"""
-    state = seed_state(case_data, None)
-    position_only = merge_state(base=state, completed=["a.position"])
-    still_worse = build_turn_messages(_ctx_with_turns(case_data, patient_turns=4, state=position_only))
-    assert "你的身体正在变化" in still_worse[-2]["content"]
-
-    handled = merge_state(base=state, completed=["a.oxygen"])
-    settled = build_turn_messages(_ctx_with_turns(case_data, patient_turns=4, state=handled))
-    assert "你的身体正在变化" not in settled[-2]["content"]
-    assert "启动吸氧" in settled[-2]["content"]
+    initial_system = [msg for msg in build_turn_messages(ctx) if msg["role"] == "system"]
+    ctx.messages = [
+        SimpleNamespace(role=role, content=content)
+        for _ in range(6)
+        for role, content in (("student", "最近睡得怎么样？"), ("patient", "睡得有点晚。"))
+    ]
+    later = build_turn_messages(ctx)
+    assert [msg for msg in later if msg["role"] == "system"] == initial_system
+    assert any(msg["role"] == "assistant" and "睡得有点晚" in msg["content"] for msg in later)

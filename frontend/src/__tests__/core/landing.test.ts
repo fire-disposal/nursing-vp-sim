@@ -36,7 +36,7 @@ const TEACHER = [
 	"export_data",
 	"questionnaire_manage",
 ];
-const STUDENT = ["training_access", "qa_access"];
+const STUDENT = ["training_access"];
 
 describe("resolveLandingPath", () => {
 	it("运维视角：进入运维总览（唯一的跨院校入口）", () => {
@@ -58,10 +58,6 @@ describe("resolveLandingPath", () => {
 
 	it("学生：训练", () => {
 		expect(resolveLandingPath(STUDENT, "student")).toBe("/training");
-	});
-
-	it("只有问答权限：落到问答，而不是无权限的记录页", () => {
-		expect(resolveLandingPath(["qa_access"], "student")).toBe("/qa");
 	});
 
 	it("没有任何导航权限：个人中心（永远可达，不制造 403 循环）", () => {

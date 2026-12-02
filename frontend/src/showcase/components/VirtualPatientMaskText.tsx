@@ -155,7 +155,7 @@ export default function VirtualPatientMaskText() {
 				lineFontSize={13}
 				lineY={[30, 56, 82, 108]}
 				lineTexts={[
-					"LLM · RAG · Prompt · SSE",
+					"LLM · Prompt · SSE",
 					"TTS · Emotion · Memory",
 					"Guard · Context · Explainable",
 					"Flow · State · Feedback",

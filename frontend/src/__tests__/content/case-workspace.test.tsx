@@ -152,7 +152,7 @@ describe("病例工作台页", () => {
 		expect(getCaseDetailMock).not.toHaveBeenCalled();
 	});
 
-	it("V1 默认收起教学分区，需要时展开人格与沟通", async () => {
+	it("病史采集 默认收起教学分区，需要时展开人格与沟通", async () => {
 		renderAt("/admin/cases/new");
 		const user = userEvent.setup();
 
@@ -184,13 +184,12 @@ describe("病例工作台页", () => {
 		await waitFor(() => expect(screen.getByRole("button", { name: /生成临床骨架/ })).toBeInTheDocument());
 	});
 
-	it("新建可选择 V2 模板，V3 仅作不可用的未来说明", async () => {
+	it("新建只提供两种已实现的训练模板", async () => {
 		renderAt("/admin/cases/new?mode=ai");
 		const user = userEvent.setup();
 
-		const v3 = screen.getByRole("radio", { name: /V3/ });
-		expect(v3).toBeDisabled();
-		await user.click(screen.getByRole("radio", { name: /V2/ }));
+		expect(screen.queryByRole("radio", { name: /V3|动态世界/ })).not.toBeInTheDocument();
+		await user.click(screen.getByRole("radio", { name: /证据驱动训练/ }));
 
 		expect(await screen.findByRole("tab", { name: /场景与患者/ })).toBeInTheDocument();
 		expect(screen.getByRole("tab", { name: /证据目录/ })).toBeInTheDocument();
@@ -204,7 +203,7 @@ describe("病例工作台页", () => {
 		);
 	});
 
-	it("V1 AI 审阅读取当前工作副本且不会自动应用建议", async () => {
+	it("病史采集 AI 审阅读取当前工作副本且不会自动应用建议", async () => {
 		renderAt("/admin/cases/new?mode=ai");
 		const user = userEvent.setup();
 
@@ -218,11 +217,11 @@ describe("病例工作台页", () => {
 		expect(createCaseMock).not.toHaveBeenCalled();
 	});
 
-	it("V2 教师表单编辑会写入对应代际的创建载荷", async () => {
+	it("证据驱动训练 教师表单编辑会写入对应类型的创建载荷", async () => {
 		renderAt("/admin/cases/new");
 		const user = userEvent.setup();
 
-		await user.click(screen.getByRole("radio", { name: /V2/ }));
+		await user.click(screen.getByRole("radio", { name: /证据驱动训练/ }));
 		fireEvent.change(screen.getByRole("textbox", { name: "病例名称" }), { target: { value: "术后低氧训练" } });
 		fireEvent.change(screen.getByRole("textbox", { name: "场景标题" }), { target: { value: "夜间术后低氧" } });
 		await user.click(screen.getByRole("button", { name: "创建草稿" }));

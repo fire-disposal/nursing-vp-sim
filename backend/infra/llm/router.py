@@ -124,6 +124,7 @@ class ProfileRouter:
         self._profiles: dict[int, Any] = {}
         self._global_degraded_until: datetime | None = None
         self._state_lock = threading.Lock()
+        self._last_refresh_ts: dict[int, float] = {}
         self._last_persist_ts: dict[int, float] = {}
         # key 级预算闸门冷却（profile.id → 截止时刻）；进程内状态，重启清零
         self._budget_blocked: dict[int, datetime] = {}
@@ -196,28 +197,12 @@ class ProfileRouter:
 
             binding = self._bindings.get(purpose)
             if binding:
-                last_check = getattr(binding, "_last_db_check", 0.0)
+                last_check = self._last_refresh_ts.get(binding.id, 0.0)
                 if _time.monotonic() - last_check > 5.0:
                     refresh_id = binding.id
-                    binding._last_db_check = _time.monotonic()
+                    self._last_refresh_ts[binding.id] = _time.monotonic()
 
-            # Fast path: cached active binding — return immediately
-            if binding and binding.status == "active" and not self._budget_blocked_now(binding, purpose, now):
-                self._remember_model(binding, purpose)
-                return binding
-            if binding and binding.status == "degraded" and not self._budget_blocked.get(binding.id):
-                if binding.degraded_until and now < ensure_utc(binding.degraded_until):
-                    pass
-                else:
-                    binding.status = "active"
-                    binding.degraded_reason = None
-                    binding.degraded_until = None
-                    binding.consecutive_failures = 0
-                    if not self._budget_blocked_now(binding, purpose, now):
-                        self._remember_model(binding, purpose)
-                        return binding
-
-        # Phase 2: no lock — sync DB refresh (avoids blocking event loop)
+        # Phase 2: refresh before selection; DB I/O must not hold the state lock.
         if refresh_id is not None:
             self._refresh_profile_from_db(refresh_id)
 
@@ -227,6 +212,10 @@ class ProfileRouter:
                 self._profiles.values(),
                 key=lambda p: (getattr(p, "priority", 0), getattr(p, "id", 0)),
             )
+            # 优先沿用刷新后的绑定；与候选档案共用同一套可用性判断。
+            binding = self._bindings.get(purpose)
+            if binding is not None:
+                sorted_profiles = [binding, *(p for p in sorted_profiles if p.id != binding.id)]
             budget_blocked = 0
             unavailable = 0
             for p in sorted_profiles:
@@ -259,8 +248,7 @@ class ProfileRouter:
                 )
 
         # Last resort: env fallback
-        # 注意：**不写入 _bindings**。若把 env 单例缓存进 binding，Phase 1 快路径会永久
-        # 命中它（它自己是 active），DB 密钥从此不再被重新探测 —— 只有重启才能恢复。
+        # 不缓存 env 绑定：下次调用仍需优先探测 DB 密钥。
         # env 兜底是 worker-local 的进程内状态：call_count/total_cost/熔断 TTL 各 worker
         # 各记一份，重启清零（见 get_env_fallback_state / EnvConfig 注释）。
         from core.config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL
@@ -368,6 +356,7 @@ class ProfileRouter:
             if not profile:
                 return
 
+            previous_health = (profile.status, profile.degraded_reason, profile.degraded_until)
             now = datetime.now(UTC)
             if success:
                 profile.consecutive_failures = 0
@@ -401,14 +390,17 @@ class ProfileRouter:
                 profile.total_cost_today = float(profile.total_cost_today or 0) + cost
                 profile.monthly_cost_used = float(profile.monthly_cost_used or 0) + cost
 
-            if (success or profile.status == "degraded") and _time.monotonic() - self._last_persist_ts.get(
-                config.id, 0
-            ) > 5:
+            # 熔断/恢复不能等统计节流，否则下一次 DB 刷新会覆盖尚未落库的健康状态。
+            health_changed = (profile.status, profile.degraded_reason, profile.degraded_until) != previous_health
+            if health_changed or (
+                (success or profile.status == "degraded")
+                and _time.monotonic() - self._last_persist_ts.get(config.id, 0) > 5
+            ):
                 should_persist = True
                 persist_profile = profile
                 self._last_persist_ts[config.id] = _time.monotonic()
 
-        # Persist outside lock to avoid blocking event loop
+        # DB I/O must not hold the state lock.
         if should_persist and persist_profile:
             self._persist_stats(persist_profile)
 
@@ -471,7 +463,7 @@ class ProfileRouter:
         """Refresh a single profile from DB. Caller MUST NOT hold _state_lock.
 
         刷新出来的新对象必须同时替换 ``_bindings`` 里指向同 id 的旧对象 —— 否则
-        ``select()`` 的快路径会一直返回旧对象，而 ``report_result`` 写入的是
+        ``select()`` 会优先返回旧对象，而 ``report_result`` 写入的是
         ``_profiles`` 里的新对象，两者数字永久分叉（成本累积、预算闸门、status 读取
         都会看到过期值）。
         """
@@ -481,6 +473,18 @@ class ProfileRouter:
             fresh = LLMDataService.get_profile(profile_id)
             if fresh:
                 with self._state_lock:
+                    current = self._profiles.get(profile_id)
+                    if current is not None:
+                        # 统计每 5 秒落库一次；配置刷新不能回拨尚未落库的计数。
+                        for field in (
+                            "call_count_today",
+                            "total_tokens_today",
+                            "total_cost_today",
+                            "monthly_cost_used",
+                        ):
+                            setattr(fresh, field, max(getattr(fresh, field, 0) or 0, getattr(current, field, 0) or 0))
+                        if current.status == fresh.status:
+                            fresh.consecutive_failures = getattr(current, "consecutive_failures", 0)
                     self._profiles[profile_id] = fresh
                     for purpose, bound in self._bindings.items():
                         if getattr(bound, "id", None) == profile_id:

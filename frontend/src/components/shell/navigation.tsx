@@ -11,7 +11,6 @@ import {
 	IconKey,
 	IconMessageCircle,
 	IconPhone,
-	IconRobot, // lucide `Bot` 无同名 tabler icon，语义等价为机器人
 	IconSchool,
 	IconShield,
 	IconSpeakerphone,
@@ -37,7 +36,6 @@ const VersionsPage = lazy(() => import("@/pages/ops/VersionsPage"));
 const TeacherRecordDetail = lazy(() => import("@/pages/teaching/TeacherRecordDetail"));
 const ReviewWorkbench = lazy(() => import("@/pages/teaching/ReviewWorkbench"));
 const RecordDetail = lazy(() => import("@/pages/practice/RecordDetail"));
-const QA = lazy(() => import("@/pages/practice/QA"));
 const PhonePage = lazy(() => import("@/pages/practice/phone/Phone"));
 const AdminSecrets = lazy(() => import("@/pages/ops/SecretsPage"));
 const MyFeedbackPage = lazy(() => import("@/pages/share/MyFeedback"));
@@ -127,7 +125,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
  * 移动端底部导航条目（**唯一来源**：底部 Tab 由本字段派生，不再另维护一份清单）。
  *
  * - `tier`：学生轨与教师轨各自一组 Tab（教师的日常是"看板/待批阅/作业"，与学生的
- *   "训练/记录/问答"不是同一组，硬塞在一起会同时得罪两边）；两轨互不混排。
+ *   "训练/记录"不是同一组，硬塞在一起会同时得罪两边）；两轨互不混排。
  * - `to`：需要在 Tab 上落一个带筛选的入口时覆盖路由地址（如"待批阅"→ 待复核筛选）。
  */
 export interface MobileTab {
@@ -239,7 +237,7 @@ export const APP_ROUTES: AppRoute[] = [
 	// Sub-pages under 我的 — not primary nav items.
 	{ path: "/my-feedback", element: <MyFeedbackPage />, activity: "manage" },
 	{ path: "/notifications", element: <NotificationInboxPage />, activity: "manage" },
-	// 电话 — 独立语音演示（不建训练记录、不调 LLM）。学生视角、普通应用壳。
+	// 电话 — 独立语音实验，不建训练记录。
 	{
 		path: "/phone",
 		element: <PhonePage />,
@@ -253,8 +251,6 @@ export const APP_ROUTES: AppRoute[] = [
 			mobile: { order: 35, tier: "student" },
 		},
 	},
-	// QA — AI 护理导师，学生端独立 Tab。
-	{ path: "/qa", element: <QA />, permission: "qa_access", activity: "manage", nav: { label: "问答", icon: IconRobot, section: "user", group: "personal", mobile: { order: 40, tier: "student" } } },
 	{
 		path: "/profile",
 		element: <Profile />,

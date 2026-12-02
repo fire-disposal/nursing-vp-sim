@@ -7,36 +7,23 @@ import {
 
 export type CaseWorkflowId = "history_taking" | "clinical_reasoning";
 
-export interface CaseGeneration {
-	id: CaseWorkflowId | "v3";
-	generation: "V1" | "V2" | "V3";
+export interface CaseWorkflow {
+	id: CaseWorkflowId;
 	label: string;
 	description: string;
-	available: boolean;
 }
 
-/** 作者面代际入口；V3 仅说明未来方向，不写入未登记的 workflow。 */
-export const CASE_GENERATIONS: readonly CaseGeneration[] = [
+/** 已有工作区的病例模板；未实现的方向不出现在作者入口。 */
+export const CASE_WORKFLOWS: readonly CaseWorkflow[] = [
 	{
 		id: "history_taking",
-		generation: "V1",
 		label: "病史采集",
 		description: "护患对话、床旁检查、护理记录与评分反馈",
-		available: true,
 	},
 	{
 		id: "clinical_reasoning",
-		generation: "V2",
 		label: "证据驱动训练",
 		description: "场景、证据、行动、沟通与确定性锚点",
-		available: true,
-	},
-	{
-		id: "v3",
-		generation: "V3",
-		label: "动态世界",
-		description: "病情演化与行动后果；概念资产阶段，暂不可创建",
-		available: false,
 	},
 ];
 
@@ -44,12 +31,12 @@ export function isCaseWorkflowId(value: string): value is CaseWorkflowId {
 	return value === "history_taking" || value === "clinical_reasoning";
 }
 
-export function generationOf(workflow: string | undefined): CaseGeneration {
-	return CASE_GENERATIONS.find((item) => item.id === (workflow || "history_taking")) ?? CASE_GENERATIONS[0];
+export function workflowOf(workflow: string | undefined): CaseWorkflow {
+	return CASE_WORKFLOWS.find((item) => item.id === (workflow || "history_taking")) ?? CASE_WORKFLOWS[0];
 }
 
-/** 代际切换替换整份内容模板，仅保留公共元数据，避免残留另一代际字段。 */
-export function withGenerationTemplate(
+/** 切换训练类型时替换内容模板，仅保留公共元数据，避免残留另一类型的字段。 */
+export function withWorkflowTemplate(
 	current: Record<string, CaseJsonValue>,
 	workflow: CaseWorkflowId,
 ): Record<string, CaseJsonValue> {

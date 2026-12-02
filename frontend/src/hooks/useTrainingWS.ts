@@ -4,7 +4,7 @@
  * ┌── HTTP ──── 请求/响应命令：CRUD、登录、拉数据；**工具/活动写操作**
  * │             （`POST /api/training/{id}/tools`，revision 乐观并发 + idem_key 幂等）
  * ├── SSE ───── 请求流式响应：LLM 聊天（`POST /api/chat/{id}/message/stream`）
- * │             与 QA（@/api/sse.ts:readSSEStream）—— 聊天的唯一写入 owner
+ * │             （@/api/sse.ts:readSSEStream）—— 聊天的唯一写入 owner
  * └── WS ────── 服务端事件推送；客户端只发心跳 ping，**不承载任何业务命令或状态写入**
  *
  * 边界：状态变更只认 HTTP/SSE 命令；WS 事件只用于

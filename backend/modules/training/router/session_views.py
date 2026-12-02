@@ -32,6 +32,7 @@ from models import (
 from modules.cases.revisions import require_current_revision
 from modules.questionnaires.response_service import count_pending_required
 from modules.training.blueprint import guided_hints
+from modules.training.clinical_reasoning.state import objectives_of, read_state
 from modules.training.manifest import (
     ARTIFACT_DRAFT,
     ARTIFACT_SUBMITTED,
@@ -61,6 +62,7 @@ from schemas import (
     TrainingRecordSummary,
 )
 from schemas.case_schema import normalize_gender
+from schemas.training.records import ClinicalEventItem
 
 from .session import (
     _load_nursing_record,
@@ -90,6 +92,53 @@ def _artifact_states(db: Session, record: TrainingRecord) -> dict[str, ArtifactS
             updated_at=nr.updated_at.isoformat() if nr.updated_at else None,
         )
     }
+
+
+def _clinical_events(db: Session, record: TrainingRecord) -> list[ClinicalEventItem]:
+    """只读回放成功操作；观察标签取已保存的公有证据，不回查隐藏病例。"""
+    if record.workflow_id != "clinical_reasoning":
+        return []
+
+    observed_labels = {
+        item.get("finding_id"): item.get("label") for item in read_state(record.runtime_state)["evidence"]
+    }
+    action_labels = {item.get("id"): item.get("label") for item in objectives_of(record.case_snapshot)["must_act"]}
+    actions = (
+        db.query(TrainingAction)
+        .filter(TrainingAction.record_id == record.id, TrainingAction.kind == "clinical_judgment")
+        .order_by(TrainingAction.created_at.asc(), TrainingAction.id.asc())
+        .all()
+    )
+    events: list[ClinicalEventItem] = []
+    for action in actions:
+        params = action.input or {}
+        finding_id = str(params.get("finding_id") or "")
+        objective_id = str(params.get("objective_id") or "")
+        # 旧行不保存 command；没有目标或同时带两种目标时不猜测发生了哪种动作。
+        if bool(finding_id) == bool(objective_id):
+            continue
+        if finding_id:
+            result_state = ((action.result or {}).get("data") or {}).get("state")
+            saved_labels = {item.get("finding_id"): item.get("label") for item in read_state(result_state)["evidence"]}
+            label = saved_labels.get(finding_id) or observed_labels.get(finding_id)
+            kind = "observe"
+            target_id = finding_id
+        else:
+            label = action_labels.get(objective_id)
+            kind = "act"
+            target_id = objective_id
+        if not isinstance(label, str) or not label.strip():
+            continue
+        events.append(
+            ClinicalEventItem(
+                id=action.id,
+                kind=kind,
+                target_id=target_id,
+                label=label,
+                created_at=action.created_at,
+            )
+        )
+    return events
 
 
 #: 训练中隐藏病例身份时对外的占位文案；搜索框按同一套文案匹配（见下方 search 过滤）
@@ -634,6 +683,7 @@ def get_record_detail(
         mode=mode,
         hide_case_info=bool(hidden_placeholder),
         messages=record.messages,  # ty: ignore[invalid-argument-type]
+        clinical_events=_clinical_events(db, record),
         score=score_obj,
         patient_info=PatientPublicInfo.model_validate(redacted_patient_info if hidden_placeholder else patient_info),
         patient_gender="" if hidden_placeholder else normalize_gender(str(patient_info.get("gender") or "")) or "",

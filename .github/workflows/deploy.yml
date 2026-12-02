@@ -3,13 +3,12 @@ name: Deploy (single instance)
 # 单实例部署流水线 —— 取代已归档的 deploy-staging.yml + deploy-production.yml。
 #
 # 设计要点（保留自旧双栈，逐条有出处）：
-#   1. 人工闸门：deploy job 绑定 GitHub Environment `production`，需 reviewer 批准才执行
-#      （旧 prod 流水线靠"人来点 workflow_dispatch"；单实例后 tag 推送也会触发，
-#       必须由环境审批承担红线，见 archive/README.md）。
+#   1. deploy job 绑定 GitHub Environment `production`；该环境未配置 required reviewers，
+#      因此 tag 推送即触发部署，environment 声明本身不提供人工审批。
 #   2. 迁移门禁：单 head + ddl/data 目录契约（保留自 deploy-staging.yml）。
 #   3. 部署前数据库备份，失败即停（保留自 deploy-production.yml，fail-closed）。
 #   4. 显式迁移：备份成功、新镜像拉取后，用新镜像跑 `alembic upgrade head`；
-#      失败即停且不启动新服务。应用启动只校验 schema，不再自动迁移（docs/16 §4.3）。
+#      失败即停且不启动新服务。应用启动只校验 schema，不再自动迁移（docs/database.md）。
 #   5. 健康检查 + 自动回滚（含 alembic 回退旧 revision）（保留自 deploy-staging.yml）。
 #   6. 版本历史文件 + 稳定性感知镜像清理 + 部署横幅 + 钉钉通知 + 开发报告发布。
 #   7. 部署后 /api/diagnose 冒烟（新增：让"部署成功"有业务侧证据）。
@@ -44,7 +43,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # 人工闸门：在仓库 Settings → Environments 为 production 配置 required reviewers。
+    # 使用生产环境配置；是否要求审批取决于 GitHub 的环境设置。
     environment: production
     steps:
       # workflow_dispatch 输入历史版本时，必须 checkout 对应 tag 的源码，

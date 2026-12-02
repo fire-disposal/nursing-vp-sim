@@ -25,7 +25,7 @@ export async function sendMessageStream(
 		reportFailure: (kind, message, url) => reportError(kind, message, url),
 		handlers: {
 			onChunk,
-			onDone: (id, _citations, payload) => onDone(id, payload),
+			onDone,
 			onError,
 			onEmotionChange,
 			onInitiativeState,
@@ -56,7 +56,7 @@ export async function correctLastMessageStream(
 		reportFailure: (kind, message, url) => reportError(kind, message, url),
 		handlers: {
 			onChunk,
-			onDone: (_id, _citations, payload) => onDone(payload ?? {}),
+			onDone: (_id, payload) => onDone(payload ?? {}),
 			onError,
 			onEmotionChange,
 			onInitiativeState,

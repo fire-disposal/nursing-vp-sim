@@ -12,7 +12,6 @@ import { ACTIVITY_LABELS } from "@/config/activity-display";
 import { WIDTH } from "@/config/layout-scale";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { CaseStatusBadge } from "./CaseStatusBadge";
-import { generationOf } from "./case-generations";
 import { CASE_STATUS_FILTER_OPTIONS } from "./caseStatus";
 
 type CaseManageItem = components["schemas"]["CaseManageItem"];
@@ -110,7 +109,7 @@ function CaseMobileCard({ c, busy, caseHref, onDelete, onToggleOpen, onArchive }
 					{c.name}
 				</Anchor>
 				<Badge size="xs" variant="light" color={c.workflow?.id === "clinical_reasoning" ? "teal" : "blue"} style={{ flexShrink: 0 }}>
-					{generationOf(c.workflow?.id).generation}
+					{c.workflow?.label || "训练"}
 				</Badge>
 			</Group>
 
@@ -366,7 +365,7 @@ export default function CaseList({
 															{c.name}
 														</Anchor>
 														<Badge size="xs" variant="light" color={c.workflow?.id === "clinical_reasoning" ? "teal" : "blue"}>
-															{generationOf(c.workflow?.id).generation}
+															{c.workflow?.label || "训练"}
 														</Badge>
 													</Group>
 													<Text size="xs" c="dimmed" truncate mt={2}>

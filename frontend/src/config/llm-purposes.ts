@@ -16,12 +16,6 @@ export const LLM_PURPOSES: LlmPurpose[] = [
 		icon: "💬",
 	},
 	{
-		value: "qa",
-		label: "问答",
-		desc: "学生自由提问的 AI 导师（Flash）",
-		icon: "❓",
-	},
-	{
 		value: "scoring",
 		label: "评分",
 		desc: "训练对话结束后自动评分（Pro）",

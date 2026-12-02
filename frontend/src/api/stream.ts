@@ -18,12 +18,11 @@ export interface PostStreamOptions {
 }
 
 /**
- * 统一 POST + SSE 流式请求（聊天、QA 共用）。
+ * POST + SSE 流式请求。
  *
  * 内置 401 刷新重试、30s 请求超时、网络错误指数退避重试（含离线等待）。
- * 原 chat.ts / qa.ts 两份逐字拷贝合并于此，行为取两者并集：
  * - 用户主动 abort → 静默返回；fetch 超时 abort → 报"请求超时"。
- * - 401 刷新失败 → logout 后返回（qa.ts 既有行为，更健壮）。
+ * - 401 刷新失败 → logout 后返回。
  */
 export async function postStream({ url, body, signal, reportFailure, handlers }: PostStreamOptions) {
 	const doFetch = (timeoutSignal?: AbortSignal): Promise<Response> => {

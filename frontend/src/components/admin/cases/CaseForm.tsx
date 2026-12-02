@@ -31,13 +31,13 @@ import {
 	Accordion, Alert, Anchor, Badge, Box, Button, Checkbox, Grid, Group, Loader, MultiSelect,
 	Paper, ScrollArea, SegmentedControl, Stack, Table, Text, Textarea, Title } from "@mantine/core";
 import { type CaseJsonValue, getDefaultCaseJson, objField, useCaseEditor } from "./CaseEditorState";
-import { CaseGenerationSelector } from "./CaseGenerationSelector";
+import { CaseWorkflowSelector } from "./CaseWorkflowSelector";
 import ClinicalReasoningEditor from "./ClinicalReasoningEditor";
 import {
-	generationOf,
+	workflowOf,
 	type CaseWorkflowId,
-	withGenerationTemplate,
-} from "./case-generations";
+	withWorkflowTemplate,
+} from "./case-workflows";
 import { CaseStatusBadge } from "./CaseStatusBadge";
 import {
 	applyAcceptedChanges,
@@ -51,7 +51,6 @@ import {
 } from "./ai/staging";
 import CaseValidationReportView from "./CaseValidationReportView";
 import { caseStatusLabel } from "./caseStatus";
-// 只保留"手写 JSON 时的字段提示"所需的两个名字：模板入口与表单区块已隐藏
 import { CLINICAL_REASONING_FIELD_HINTS, CLINICAL_REASONING_WORKFLOW_ID } from "./clinicalReasoningTemplate";
 import { FormView } from "./FormView";
 import JsonView from "./JsonView";
@@ -308,10 +307,10 @@ export default function CaseFormPage({ caseId, startWithAiPanel = false }: Props
 		dispatch({ type: "SET_JSON", json });
 	};
 
-	const handleGenerationChange = (workflow: CaseWorkflowId) => {
-		if (caseId != null || workflow === generationOf(String(state.json.workflow || "")).id) return;
+	const handleWorkflowChange = (workflow: CaseWorkflowId) => {
+		if (caseId != null || workflow === workflowOf(String(state.json.workflow || "")).id) return;
 		dispatch({ type: "PUSH_SNAPSHOT" });
-		dispatch({ type: "SET_JSON", json: withGenerationTemplate(state.json, workflow) });
+		dispatch({ type: "SET_JSON", json: withWorkflowTemplate(state.json, workflow) });
 		dispatch({ type: "SWITCH_MODE", mode: "form" });
 		setPendingAi(null);
 		setAcceptedPaths([]);
@@ -675,9 +674,9 @@ export default function CaseFormPage({ caseId, startWithAiPanel = false }: Props
 						</Alert>
 					)}
 
-					<CaseGenerationSelector
+					<CaseWorkflowSelector
 						workflow={String(state.json.workflow || "history_taking")}
-						onChange={handleGenerationChange}
+						onChange={handleWorkflowChange}
 						readOnly={caseId != null}
 					/>
 
@@ -1002,7 +1001,7 @@ export default function CaseFormPage({ caseId, startWithAiPanel = false }: Props
 								</>
 							)}
 
-							{/* ── V1 内容生成；V2 仅审阅，避免把问诊字段写进六面结构 ── */}
+							{/* ── 病史采集可生成；证据驱动训练仅审阅，避免混入问诊字段 ── */}
 							{aiTask === "generate" && !isClinical && (
 								<>
 							<Stepper
