@@ -28,15 +28,15 @@
 PR 创建 → commit-format.yml 门禁
   ├─ commit-msg 格式检查
   ├─ migration 完整性 + alembic 往返（仅迁移变更时）
-  ├─ ruff + ty (backend)
-  └─ biome + tsc (frontend)
+  ├─ ruff + ty + pytest (backend)
+  └─ biome + tsc + vitest (frontend)，以及 Pi Agent 类型检查与免费测试
      │
      ▼ 通过后合并 PR，`pnpm run tag` 推 tag（本地 pre-push 做迁移往返）
      │
      ▼ deploy.yml（推送 v* tag 触发；也可手动 dispatch 指定历史版本）
      │  （`production` 未配 Required reviewers → 无审批等待，直接进入部署）
      │
-  校验迁移/镜像 → 构建前端 Caddy 镜像（宿主站点配置由 server-ops 独立管理）
+  校验迁移/镜像 → 构建 backend、frontend、agent 三个镜像（宿主站点配置由 server-ops 独立管理）
     → 备份DB（失败即停） → 拉镜像 → 记录当前 Alembic revision
     → 迁移：新镜像一次性容器执行 `alembic upgrade head`（失败即停，不启动新服务）
     → 启动服务 → 健康检查
@@ -55,7 +55,7 @@ production 以部署前 `pg_dump` 备份作为最终兜底。
 
 - [ ] `JWT_SECRET_KEY` 已手动设置为 ≥32 字符随机字符串（`deploy.yml` **不**自动生成，须手动写入 `.env`；可用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 生成）
 - [ ] `CORS_ORIGINS` 已改为实际生产域名（默认模板为 `http://localhost`）
-- [ ] `DEEPSEEK_API_KEY` 已填入有效的 API Key
+- [ ] 管理端已配置患者模型凭证；仍使用旧评分、病例生成或独立电话时，还需有效的 DeepSeek 凭证（管理端或 `DEEPSEEK_API_KEY`）
 - [ ] `POSTGRES_PASSWORD` 已手动设置为强密码（不会由 workflow 自动生成）
 - [ ] 服务器上 `/opt/nursing-vp-sim/.env` 已编辑非模板值
 - [ ] 可选：首次启用语音前已在该 `.env` 配置 `VOLC_TTS_API_KEY` / `VOLC_ASR_API_KEY`；已配置过的通道不会被后续重启覆盖
@@ -155,6 +155,7 @@ bash rollback.sh --env prod --list
 - 版本历史第 5 字段记录 Alembic revision；存在时回滚到该精确 revision 并校验。
 - 缺少 Alembic revision 的历史记录只能退化为 `downgrade -1`，无法精确校验，应用于旧历史记录应格外谨慎。
 - 使用临时 compose override 指定历史镜像，不改写主 compose 文件。
+- 第 7 字段记录 Agent 镜像；回滚到引入 Pi 之前的版本时保留当前 Agent 镜像，旧后端不调用它，不拼造不存在的历史 Agent tag。
 - Docker health、`/api/health`、API 返回版本均通过后才写入版本历史。
 - 回滚成功会追加一条 `rollback` 记录，保证 `.version-history-*` 最后一行代表当前版本。
 
@@ -181,7 +182,8 @@ bash rollback.sh --env prod --list
 2026.06.02-2|2026-06-02T15:30:00Z|ghcr.io/owner/nursing-vp-sim-backend:...|ghcr.io/owner/nursing-vp-sim-frontend:...|abc123def|rollback
 ```
 
-字段含义：`版本号 | 部署/回滚时间 | 后端镜像 | 前端镜像 | alembic revision | 事件类型(可选)`。第 5 字段用于精确多版本回滚。
+字段含义：`版本号 | 部署/回滚时间 | 后端镜像 | 前端镜像 | alembic revision | 事件类型(可选) | Agent 镜像(可选)`。
+第 5 字段用于精确多版本回滚；上面的旧记录仍有效。新版本写入第 7 字段，回滚旧版本时该字段保持空，避免把当前保留的 Agent 镜像误记为旧版本产物。
 
 每次成功部署或回滚追加一行，保留最近 50 次记录。
 
@@ -303,7 +305,7 @@ pre-commit hook（`check-migration-autogen.js`）强制：
 | 事项 | 说明 | 影响 |
 |------|------|------|
 | 固定 SSH host key | 将服务器指纹存入 GitHub Secret，替换 `ssh-keyscan` TOFU 模式 | 防 MITM |
-| 镜像溯源 | `deploy.yml` 构建已开启 `provenance: true`，并在部署前用 `docker manifest inspect` 校验两个镜像存在 | 降低供应链风险 |
+| 镜像溯源 | `deploy.yml` 构建已开启 `provenance: true`，并在部署前用 `docker manifest inspect` 校验 backend、frontend、agent 三个镜像存在 | 降低供应链风险 |
 | 备份恢复演练 | 定期将最新备份恢复到临时库验证可用性 | 防备份不可恢复 |
 | 备份端点环境隔离 | 缩小 `pg_dump` 子进程的环境变量传递 | 防密钥泄露 |
 
